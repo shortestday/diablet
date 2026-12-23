@@ -1,5 +1,7 @@
 # Diablet
 
+**English** · [Español](./README.es.md)
+
 **A self-hosted AI coding workspace with zero external code dependencies.** Pure Go stdlib + one native `index.html`, packaged in Docker with a live Chromium browser canvas. Give any frontier or local LLM **one universal tool (`bash`)**, **transparent editable JSONL memory**, a **shared browser** you can watch and control from desktop or phone, and a **hardened egress ring**—inspired by **[The Bitter Lesson](http://www.incompleteideas.net/IncIdeas/BitterLesson.html)** (Rich Sutton) and **[Microsoft Research's FreeHand](https://github.com/microsoft/FreeHand)**.
 
 <p align="center">
@@ -21,9 +23,13 @@ See [ARCHITECTURE.md](./ARCHITECTURE.md) for the technical specification, [SECUR
 
 ---
 
-## Quick Start (Local, no `sudo`)
+## Quick Start (Local, Linux host, no `sudo`)
 
-Requires Docker with Docker Compose v2 (`docker compose`) and Python 3 or `realpath -m` to validate mount paths. Seeding `/help` requires Python 3.
+- **Supported host:** **Linux only** (Docker Engine + Docker Compose v2, plus Python 3 or `realpath -m` to validate mount paths; seeding `/help` requires Python 3). macOS/Windows Docker Desktop and WSL2 hosts are currently unsupported due to bind-mount UID/permission semantics.
+- **Supported clients:** any browser or PWA device (Linux, macOS, Windows, Android, iOS).
+
+> [!WARNING]
+> **Use at your own risk.** Diablet gives an LLM autonomous `bash` execution inside a container with public Internet egress and **no per-command confirmation prompts**. Review the [Security & Threat Model](#security--threat-model) and [SECURITY.md](./SECURITY.md) before mounting real repositories, allowlisting local endpoints, or spending API budget. Provided *as-is* under the [MIT License](./LICENSE) without warranty; you are solely responsible for what you mount, allowlist, and run.
 
 ```bash
 git clone https://github.com/shortestday/diablet.git

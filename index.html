@@ -281,6 +281,12 @@
   .sidebar-footer { padding: .74rem min(1rem,18px); box-shadow: inset 0 1px var(--line); }
   .scale-row { justify-content: space-between; flex-wrap: wrap; }
   .scale-label { color: var(--ink-muted); }
+  .scale-row:has(.language-switch) { column-gap: .24rem; }
+  .language-switch { display: inline-flex; align-items: center; color: var(--ink-muted); font-size: var(--fs-meta); }
+  .language-switch button { font: inherit; padding: 0 .28em; min-width: 24px; min-height: var(--small); color: inherit; }
+  .language-switch [aria-pressed="true"] { color: var(--ember-hi); font-weight: 650; }
+  .language-switch button:hover { color: var(--ink); }
+  .auth-card .language-switch { display: flex; justify-content: center; margin-top: .6rem; }
   .scale-stepper { gap: 0; border-radius: .54rem; padding: 2px; background: var(--bg-surface); box-shadow: var(--gleam); }
   .scale-val { min-height: var(--small); padding-inline: .55em; color: var(--ink); font-variant-numeric: tabular-nums; font-size: var(--fs-meta); }
   .sidebar-lock-btn { margin-top: .45rem; width: 100%; justify-content: start; padding-inline: 0; gap: .6rem; }
@@ -1226,6 +1232,11 @@
       <button class="sidebar-lock-btn" id="btnAlerts" type="button" aria-pressed="false" hidden></button>
       <div class="scale-row" title="Scales text and UI only without scaling the noVNC browser">
         <span class="scale-label"><svg class="icon i-text" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><use href="#i-text"/></svg>Text</span>
+        <div class="language-switch" role="group" aria-label="Language">
+          <button type="button" data-lang="en" lang="en" aria-label="English" title="English">EN</button>
+          <span aria-hidden="true">/</span>
+          <button type="button" data-lang="es" lang="es" aria-label="Español" title="Español">ES</button>
+        </div>
         <div class="scale-stepper">
           <button class="scale-btn" id="btnScaleDown" type="button" title="Decrease text size"><svg class="icon i-minus" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><use href="#i-minus"/></svg></button>
           <button class="scale-val" id="btnScaleReset" type="button" title="Reset to 100%">100%</button>
@@ -1615,12 +1626,619 @@
       <button type="submit" id="btnAuthLogin" class="auth-submit">Unlock</button>
       <span class="form-error" role="alert" id="authError"></span>
     </form>
+    <div class="language-switch" role="group" aria-label="Language">
+      <button type="button" data-lang="en" lang="en" aria-label="English" title="English">EN</button>
+      <span aria-hidden="true">/</span>
+      <button type="button" data-lang="es" lang="es" aria-label="Español" title="Español">ES</button>
+    </div>
   </div>
 </div>
 
 <script>
 (() => {
   "use strict";
+
+  // English UI strings double as dictionary keys. Only application labels are localized.
+  const ES = {
+    "Projects and sessions": "Proyectos y sesiones",
+    "Search sessions": "Buscar sesiones",
+    "Search across all sessions (Ctrl+K)": "Buscar en todas las sesiones (Ctrl+K)",
+    "Hide sessions sidebar": "Ocultar la barra de sesiones",
+    "New session in": "Nueva sesión en",
+    "Project for the next session. The open conversation keeps its directory.": "Proyecto para la próxima sesión. La conversación abierta conserva su directorio.",
+    "Create new project directory": "Crear una carpeta de proyecto",
+    "New session": "Nueva sesión",
+    "Projects": "Proyectos",
+    "Scales text and UI only without scaling the noVNC browser": "Ajustar el tamaño del texto y de la interfaz sin cambiar el navegador noVNC",
+    "Text": "Texto",
+    "Decrease text size": "Reducir el tamaño del texto",
+    "Reset to 100%": "Restablecer al 100 %",
+    "Increase text size (does not affect Chromium)": "Ampliar el texto (sin afectar a Chromium)",
+    "Sign out and lock Diablet": "Cerrar sesión y bloquear Diablet",
+    "Lock": "Bloquear",
+    "Toggle sessions sidebar": "Mostrar u ocultar la barra de sesiones",
+    "Active project": "Proyecto activo",
+    "Workspace": "Espacio de trabajo",
+    "Ready": "Listo",
+    "Inspect live and recent ephemeral subagents (scout)": "Ver subagentes temporales activos y recientes (scout)",
+    "Scouts": "Subagentes",
+    "Toggle shared browser pane": "Mostrar u ocultar el navegador compartido",
+    "Canvas": "Lienzo",
+    "Reload current session": "Recargar la sesión actual",
+    "Conversation": "Conversación",
+    "Jump to latest message": "Ir al último mensaje",
+    "Jump to latest": "Ir al final",
+    "Resume history with a fresh budget while keeping your draft": "Reanudar con los límites renovados y conservar el borrador",
+    "Continue": "Continuar",
+    "Withdraw": "Retirar",
+    "Available commands": "Comandos disponibles",
+    "Message for Diablet": "Mensaje para Diablet",
+    "Write a command…": "Escribe un comando…",
+    "/compact to summarize · Shift+Enter for newline · Ctrl+V to paste screenshots": "/compact para resumir · Mayús+Enter para cambiar de línea · Ctrl+V para pegar capturas",
+    "Attach files": "Adjuntar archivos",
+    "Upload raw files to ./workspace/uploads/ (or Ctrl+V for screenshots)": "Subir archivos sin procesar a ./workspace/uploads/ (Ctrl+V para capturas)",
+    "Active model": "Modelo activo",
+    "Toggle current model in Favorites": "Añadir o quitar el modelo actual de Favoritos",
+    "Manage model inventory": "Gestionar el inventario de modelos",
+    "Inject text at the next step of this turn, after Bash": "Añadir texto al siguiente paso de este turno cuando termine bash",
+    "Intervene": "Intervenir",
+    "Kill bash subprocess (SIGKILL) and cancel active HTTP request": "Terminar el subproceso de bash (SIGKILL) y cancelar la petición HTTP activa",
+    "STOP": "PARAR",
+    "Send": "Enviar",
+    "Inspect context and resources": "Ver contexto y recursos",
+    "Compact history with active model (/compact [focus])": "Compactar el historial con el modelo activo (/compact [tema])",
+    "Compact": "Compactar",
+    "Reasoning effort (adapts automatically to the active model catalog; Auto leaves the provider default)": "Nivel de razonamiento según el catálogo del modelo activo. Auto usa el valor predeterminado del proveedor.",
+    "Reasoning effort": "Nivel de razonamiento",
+    "Thinking: Auto": "Razonamiento: Auto",
+    "Thinking: Low": "Razonamiento: Bajo",
+    "Thinking: High": "Razonamiento: Alto",
+    "Thinking: Max": "Razonamiento: Máx.",
+    "Prompt mode: Normal (prompt.txt, fast) or Intense (prompt-b.txt, deep exploration)": "Modo del prompt: Normal (prompt.txt, rápido) o Intenso (prompt-b.txt, exploración en profundidad)",
+    "Intense": "Intenso",
+    "Drag to resize panes": "Arrastra para ajustar los paneles",
+    "Return to shared Chromium browser (/vnc/)": "Volver al navegador Chromium compartido (/vnc/)",
+    "Canvas URL": "URL del lienzo",
+    "Mini-app or local URL": "Miniapp o URL local",
+    "Load": "Cargar",
+    "Reload iframe": "Recargar el marco",
+    "Close canvas page": "Cerrar la página del lienzo",
+    "Diablet Shared Canvas": "Lienzo compartido de Diablet",
+    "Shared Canvas": "Lienzo compartido",
+    "Chromium ready": "Chromium listo",
+    "Click": "Pulsa",
+    "to connect to the shared browser at": "para conectarte al navegador compartido en",
+    "or paste a local mini-app URL.": "o pega la URL de una miniapp local.",
+    "When": "Con",
+    "is configured, the canvas opens automatically on startup.": "configurada, el lienzo se abre automáticamente al iniciar.",
+    "Model Inventory": "Inventario de modelos",
+    "Close": "Cerrar",
+    "Default model for Scouts (subagents)": "Modelo predeterminado de los subagentes (scout)",
+    "Default model used by scout when --model is omitted": "Modelo que usa scout cuando se omite --model",
+    "OpenAI · Sign in with ChatGPT (OAuth)": "OpenAI · Iniciar sesión con ChatGPT (OAuth)",
+    "Connect your ChatGPT Plus/Pro subscription via official Responses API.": "Conecta tu suscripción a ChatGPT Plus/Pro mediante la API oficial de Responses.",
+    "Connect with ChatGPT": "Conectar con ChatGPT",
+    "Disconnect": "Desconectar",
+    "1. Open the official OpenAI link and approve \"Use your ChatGPT plan\":": "1. Abre el enlace oficial de OpenAI y acepta «Use your ChatGPT plan»:",
+    "Open OpenAI authorization": "Abrir la autorización de OpenAI",
+    "2. When the browser redirects to": "2. Cuando el navegador te redirija a",
+    "(even if it shows a connection error), copy that full URL and paste it here:": "(aunque aparezca un error de conexión), copia la URL completa y pégala aquí:",
+    "Complete": "Completar",
+    "Cancel": "Cancelar",
+    "Saved providers & models": "Proveedores y modelos guardados",
+    "Query GET /models and /props across all saved providers": "Consultar GET /models y /props en todos los proveedores guardados",
+    "Refresh lists": "Actualizar listas",
+    "Add provider / model": "Añadir proveedor o modelo",
+    "Display alias *": "Alias visible *",
+    "e.g. Z.ai Coding Plan / Local PC": "P. ej., Z.ai Coding Plan / PC local",
+    "Model ID *": "ID del modelo *",
+    "e.g. glm-5.4 / gpt-4o-mini": "P. ej., glm-5.4 / gpt-4o-mini",
+    "Discovered models": "Modelos detectados",
+    "Base URL *": "URL base *",
+    "Provider base URL": "URL base del proveedor",
+    "API protocol": "Protocolo de la API",
+    "API Key (optional; never returned to the browser)": "Clave de API (opcional, nunca se devuelve al navegador)",
+    "Leave blank for local servers or to keep saved key when editing": "Deja en blanco para servidores locales o para conservar la clave al editar",
+    "Input cost USD / 1M tok (optional)": "Entrada en USD por millón de tokens (opcional)",
+    "e.g. 0.50": "P. ej., 0,50",
+    "Output cost USD / 1M tok (optional)": "Salida en USD por millón de tokens (opcional)",
+    "e.g. 2.00": "P. ej., 2,00",
+    "Context window (tokens · empty = auto-detect on save)": "Ventana de contexto (tokens, en blanco se detecta al guardar)",
+    "Auto (queries API / llama-server or catalog)": "Auto (consulta la API, llama-server o el catálogo)",
+    "Query API or llama-server to detect context window and vision": "Consultar la API o llama-server para detectar el contexto y la capacidad de visión",
+    "Detect": "Detectar",
+    "Supports vision (send": "Admite visión (enviar las capturas",
+    "captures to the model)": "al modelo)",
+    "Use as default for new sessions": "Usar por defecto en las sesiones nuevas",
+    "Cancel edit": "Cancelar edición",
+    "Save": "Guardar",
+    "New project": "Nuevo proyecto",
+    "Folder name (letters, numbers, hyphen, or underscore)": "Nombre de carpeta (letras, números, guiones o guiones bajos)",
+    "my-project": "mi-proyecto",
+    "Create project": "Crear proyecto",
+    "Image viewer": "Visor de imágenes",
+    "Image": "Imagen",
+    "Open original": "Abrir original",
+    "Context & Resources": "Contexto y recursos",
+    "Close resources": "Cerrar recursos",
+    "Context": "Contexto",
+    "Usage": "Uso",
+    "Files": "Archivos",
+    "Keys": "Claves",
+    "Refresh resources": "Actualizar recursos",
+    "Refresh": "Actualizar",
+    "Search titles, messages, and bash outputs": "Buscar en títulos, mensajes y salidas de bash",
+    "Search sessions and bash outputs…": "Buscar sesiones y salidas de bash…",
+    "Close search": "Cerrar búsqueda",
+    "Active project only": "Solo proyecto activo",
+    "Include archived": "Incluir archivadas",
+    "Navigate · Enter to open": "Navegar · Enter para abrir",
+    "Type at least 2 characters to search sessions and compacted backups.": "Escribe al menos 2 caracteres para buscar en sesiones y copias previas a la compactación.",
+    "Archived backup": "Copia archivada",
+    "Results": "Resultados",
+    "Open current session": "Abrir sesión actual",
+    "(subagents)": "(scout)",
+    "0 active": "0 activos",
+    "Refresh runs list": "Actualizar la lista de ejecuciones",
+    "No": "Aún no hay ejecuciones de",
+    "runs yet.": "registradas.",
+    "Select a run from the list to inspect its": "Selecciona una ejecución para ver los pasos de",
+    "steps and live output.": "y la salida en directo.",
+    "Enter the master key to unlock": "Introduce la clave maestra para desbloquear Diablet",
+    "Master key": "Clave maestra",
+    "Unlock": "Desbloquear",
+    "Session expired or locked. Enter the master key.": "Sesión caducada o bloqueada. Introduce la clave maestra.",
+    " Queue ({0})": " Cola ({0})",
+    "Paused": "En pausa",
+    "Will send when the current turn finishes": "Se enviará al terminar el turno actual",
+    "Resume queue": "Reanudar cola",
+    "Send next": "Enviar siguiente",
+    "Clear": "Vaciar",
+    "(uploads only)": "(solo adjuntos)",
+    "Move back to composer to edit": "Devolver al editor para modificar",
+    "Remove from queue": "Quitar de la cola",
+    "Inspect context and resources · Context used: {0} / {1} tokens ({2}%)": "Ver contexto y recursos · Contexto usado: {0} de {1} tokens ({2} %)",
+    "Compacting…": "Compactando…",
+    "No data": "Sin datos",
+    "No request recorded for this session yet.": "Aún no se ha registrado ninguna petición en esta sesión.",
+    "Last input · estimate": "Última entrada · estimación",
+    "Messages sent": "Mensajes enviados",
+    "Messages in memory now": "Mensajes en memoria",
+    "Compaction": "Compactación",
+    "Step ": "Paso ",
+    "Working memory · ": "Memoria de trabajo · ",
+    " changes": " cambios",
+    "Undo last edit": "Deshacer última edición",
+    "Restore working memory to before the last edit? Subsequent messages will be preserved.": "¿Restaurar la memoria de trabajo anterior a la última edición? Se conservarán los mensajes posteriores.",
+    "Last context sent": "Último contexto enviado",
+    "Sent images are listed without their base64 payload.": "Las imágenes enviadas se enumeran sin incluir los datos en base64.",
+    "User": "Usuario",
+    "System": "Sistema",
+    "Input with images": "Entrada con imágenes",
+    "Bash calls": "Llamadas a bash",
+    "Tool · Bash": "Herramienta · bash",
+    "Input tokens": "Tokens de entrada",
+    "Output tokens": "Tokens de salida",
+    "Cache reads": "Lecturas de caché",
+    "Estimated cost": "Coste estimado",
+    "Recorded usage across retained sessions, including continuations and compactions. Cache rate only includes turns with provider data. ~ marks an estimate.": "Uso registrado en las sesiones conservadas, incluidas continuaciones y compactaciones. La tasa de caché solo incluye turnos con datos del proveedor. ~ indica una estimación.",
+    "Group usage": "Agrupar uso",
+    "By session": "Por sesión",
+    "By project": "Por proyecto",
+    "By model": "Por modelo",
+    "Name": "Nombre",
+    "Runs": "Ejecuciones",
+    "Steps": "Pasos",
+    "Input": "Entrada",
+    "Output": "Salida",
+    "Cache": "Caché",
+    "Time": "Tiempo",
+    " compactions": " compactaciones",
+    "No usage recorded yet.": "Aún no se ha registrado ningún uso.",
+    "Copy session": "Copiar sesión",
+    "Includes chat history, working memory, and tool screenshots. Uploads, backups, and project files stay here. The JSON may contain private data.": "Incluye el historial del chat, la memoria de trabajo y las capturas. Los adjuntos, las copias y los archivos del proyecto se quedan aquí. El JSON puede contener datos privados.",
+    "Export JSON": "Exportar JSON",
+    "Import JSON": "Importar JSON",
+    "Open a new session in ": "¿Abrir una sesión nueva en ",
+    " using the default model? Only import trusted files — memory can contain instructions.": " con el modelo predeterminado? Importa solo archivos de confianza. La memoria puede contener instrucciones.",
+    "Storage": "Almacenamiento",
+    "Managed files": "Archivos gestionados",
+    "Unreferenced · older than 30 days": "Sin referencias · más de 30 días",
+    "References from chat, memory, backups, and pending uploads in this tab are protected. Check paths used in other projects or tabs before deleting.": "Se protegen las referencias del chat, la memoria, las copias y las subidas pendientes de esta pestaña. Antes de borrar, revisa las rutas usadas en otros proyectos o pestañas.",
+    "No old unreferenced files.": "No hay archivos antiguos sin referencias.",
+    "Delete selected": "Eliminar selección",
+    "Delete selected (": "Eliminar selección (",
+    "Permanently delete the selected files (": "¿Eliminar definitivamente los archivos seleccionados (",
+    "No local changes.": "No hay cambios locales.",
+    "Unstaged": "Sin preparar",
+    "Staged": "Preparados",
+    "Untracked": "Sin seguimiento",
+    "Recovery checkpoints": "Puntos de recuperación",
+    "Save a checkpoint before and after working. Only includes tracked index files, without submodules. Snapshots are stored in the workspace.": "Guarda un punto de recuperación antes y después de trabajar. Solo incluye archivos del índice de Git, sin submódulos. Las copias se guardan en el espacio de trabajo.",
+    "Save checkpoint": "Guardar punto de recuperación",
+    "Previous": "Anterior",
+    "Latest": "Último",
+    "Both checkpoints are identical.": "Ambos puntos de recuperación son idénticos.",
+    "Changes between the last two checkpoints": "Cambios entre los dos últimos puntos de recuperación",
+    "Review all edits to the file, including external changes. If the file changed after the latest checkpoint, restore will be blocked.": "Revisa todas las ediciones del archivo, incluidas las externas. Si el archivo cambió tras el último punto de recuperación, se bloqueará la restauración.",
+    "Undo": "Deshacer",
+    "Restore ": "¿Restaurar ",
+    " to the previous checkpoint in ": " al punto de recuperación anterior en ",
+    "Chat & uploads": "Chat y adjuntos",
+    "Scheduled tasks": "Tareas programadas",
+    "Device access": "Acceso de dispositivos",
+    "Each key grants agent access and API usage. The project sets the starting directory. Bash retains access to the shared environment. Only share keys with trusted clients.": "Cada clave da acceso al agente y permite usar la API. El proyecto fija el directorio inicial. bash conserva el acceso al entorno compartido. Comparte las claves solo con clientes de confianza.",
+    "Project": "Proyecto",
+    "Scope": "Permisos",
+    "Create key": "Crear clave",
+    "Active keys (": "Claves activas (",
+    "Revoke": "Revocar",
+    "Revoke key for ": "¿Revocar la clave de ",
+    " and stop its running executions?": " y detener sus ejecuciones en curso?",
+    "Save the key for ": "Guarda la clave de ",
+    " now. It is only shown once.": " ahora. Solo se muestra una vez.",
+    "New key": "Nueva clave",
+    "Copy": "Copiar",
+    "Done": "Listo",
+    "Loading…": "Cargando…",
+    "Select a session to inspect its context.": "Selecciona una sesión para consultar su contexto.",
+    "Copied": "Copiado",
+    "Copy failed": "Error al copiar",
+    "Turn completed": "Turno completado",
+    "Turn paused": "Turno en pausa",
+    "Turn error": "Error en el turno",
+    "Turn interrupted by restart": "Turno interrumpido por un reinicio",
+    "Alerts blocked": "Avisos bloqueados",
+    "Alerts on": "Avisos activos",
+    "Enable alerts": "Activar avisos",
+    "Background turn notifications while Diablet stays connected": "Avisos de turnos en segundo plano mientras Diablet siga conectado",
+    "Allow notifications for Diablet in your browser settings.": "Permite las notificaciones de Diablet en los ajustes del navegador.",
+    "This browser cannot enable notifications.": "Este navegador no admite notificaciones.",
+    "Provider unavailable. Choose another model to continue.": "Proveedor no disponible. Elige otro modelo para continuar.",
+    "Another session is active in this directory. File changes may overlap.": "Hay otra sesión activa en este directorio. Los cambios en los archivos podrían solaparse.",
+    "Paused · ": "En pausa · ",
+    "Next step · ": "Siguiente paso · ",
+    "Queue": "Encolar",
+    "Add message to this session's queue (sent when the current turn finishes)": "Añadir el mensaje a la cola de esta sesión para enviarlo al terminar el turno",
+    "Send message (Enter)": "Enviar mensaje (Enter)",
+    "Compacting...": "Compactando…",
+    "Running...": "En ejecución…",
+    "Running on server...": "En ejecución en el servidor…",
+    "Ready · 1 running": "Listo · 1 en curso",
+    "Ready · {0} running": "Listo · {0} en curso",
+    "Rewrite in fork": "Editar en copia",
+    "Clone session right before this message to edit and resend without touching the original thread": "Crear una copia de la sesión justo antes de este mensaje para editarlo y reenviarlo sin cambiar el hilo original",
+    " Compacted session": " Sesión compactada",
+    "{0} msgs": "{0} mens.",
+    "Full backup saved at .diablet/sessions/archive/{0}": "Copia completa guardada en .diablet/sessions/archive/{0}",
+    "View summary ": "Ver resumen ",
+    "Fork": "Bifurcar",
+    "Fork session from this reply into an independent thread": "Crear un hilo independiente a partir de esta respuesta",
+    "Copy reply": "Copiar respuesta",
+    "Fork into a new directory from HEAD": "Bifurcar en un directorio nuevo desde HEAD",
+    "Name of the new folder in /projects. The fork starts at the current commit (detached HEAD). Uncommitted changes remain in the original.": "Nombre de la carpeta nueva en /projects. La copia parte del commit actual (HEAD separado). Los cambios sin confirmar se quedan en el original.",
+    "Copy full reply": "Copiar respuesta completa",
+    " lines": " líneas",
+    " (click to enlarge)": " (pulsa para ampliar)",
+    "{0} imgs": "{0} imág.",
+    "Reasoning": "Razonamiento",
+    "timeout ": "límite ",
+    "Running…": "En ejecución…",
+    "(no output)": "(sin salida)",
+    "exit ": "salida ",
+    "Unconfirmed": "Sin confirmar",
+    "TIMEOUT": "TIEMPO AGOTADO",
+    "Execution stopped: ": "Ejecución detenida: ",
+    "{0}{1} tok ({2} in / {3} out)": "{0}{1} tok ({2} ent. / {3} sal.)",
+    "Cache ": "Caché ",
+    " step": " paso",
+    " steps": " pasos",
+    "Create a new project folder in PROJECTS_DIR": "Crear una carpeta de proyecto en PROJECTS_DIR",
+    "Configure PROJECTS_DIR to create additional projects": "Configura PROJECTS_DIR para crear más proyectos",
+    "Failed to create project": "No se pudo crear el proyecto",
+    "{0}mo": "{0} mes.",
+    "Session running": "Sesión en curso",
+    "Forked from {0}": "Bifurcación de {0}",
+    "{0} (fork of {1})": "{0} (bifurcación de {1})",
+    "Unread": "Sin leer",
+    "Queue {0} (paused)": "Cola {0} (en pausa)",
+    "Queue {0}": "Cola {0}",
+    "Rename session": "Renombrar sesión",
+    "New session title:": "Nuevo título de la sesión:",
+    "Failed to rename session: ": "No se pudo renombrar la sesión: ",
+    "Delete session": "Eliminar sesión",
+    "Delete session \"{0}\"?": "¿Eliminar la sesión «{0}»?",
+    "Failed to delete session": "No se pudo eliminar la sesión",
+    "Failed to delete session: ": "No se pudo eliminar la sesión: ",
+    "{0} sessions running": "{0} sesiones en curso",
+    "Git branch: ": "Rama de Git: ",
+    "New session in {0}": "Nueva sesión en {0}",
+    "Other projects ({0})": "Otros proyectos ({0})",
+    "Open new session in {0}": "Abrir una sesión nueva en {0}",
+    "{0} result{1} · Enter to open": "{0} resultado{1} · Enter para abrir",
+    "Searching...": "Buscando…",
+    "Search error": "Error de búsqueda",
+    "Forking session...": "Bifurcando sesión…",
+    "Could not fork session: ": "No se pudo bifurcar la sesión: ",
+    "Failed to create session": "No se pudo crear la sesión",
+    "Could not create session: ": "No se pudo crear la sesión: ",
+    "Leave empty for local servers": "Deja en blanco para servidores locales",
+    "Choose from {0} detected models...": "Elige entre los {0} modelos detectados…",
+    "Kept only if the origin stays the same": "Solo se conserva si el origen no cambia",
+    "No key stored (optional)": "Sin clave guardada (opcional)",
+    "Edit provider: ": "Editar proveedor: ",
+    "Remove active model from Favorites": "Quitar el modelo activo de Favoritos",
+    "Pin active model to Favorites": "Fijar el modelo activo en Favoritos",
+    "Select a provider": "Selecciona un proveedor",
+    "Favorites": "Favoritos",
+    " · Favorite": " · Favorito",
+    "OAuth disconnected": "OAuth desconectado",
+    "API key": "Clave de API",
+    "{0} models": "{0} modelos",
+    "Use": "Usar",
+    "Edit": "Editar",
+    "Delete": "Eliminar",
+    "At least one provider must remain": "Debe quedar al menos un proveedor",
+    "Remove from inventory": "Quitar del inventario",
+    "Available model (1) · pin as favorite": "Modelo disponible (1) · fijar como favorito",
+    "Available models ({0}) · select or pin as favorite": "Modelos disponibles ({0}) · seleccionar o fijar como favorito",
+    "Remove from Favorites": "Quitar de Favoritos",
+    "Add to Favorites": "Añadir a Favoritos",
+    "Use {0} on {1}": "Usar {0} en {1}",
+    "None": "Ninguno",
+    "Minimal": "Mínimo",
+    "Low": "Bajo",
+    "Medium": "Medio",
+    "High": "Alto",
+    "XHigh": "Muy alto",
+    "Max": "Máx.",
+    "Persistent": "Persistente",
+    "Thinking: ": "Razonamiento: ",
+    "Connected{0} · {1} · auto-refresh active": "Conectado{0} · {1} · renovación automática activa",
+    "Reconnect": "Reconectar",
+    "Disconnected · reconnect to use your ChatGPT subscription.": "Desconectado · vuelve a conectar para usar tu suscripción a ChatGPT.",
+    "Connect your ChatGPT Plus/Pro subscription via the official Responses API.": "Conecta tu suscripción a ChatGPT Plus/Pro mediante la API oficial de Responses.",
+    "Same as main model (inherited)": "Igual que el modelo principal (heredado)",
+    "Saving...": "Guardando…",
+    "Failed to save scout model": "No se pudo guardar el modelo de scout",
+    "Active: {0}": "Activo: {0}",
+    "Inherited from main model": "Heredado del modelo principal",
+    "Failed to select model": "No se pudo seleccionar el modelo",
+    "Could not switch model: ": "No se pudo cambiar de modelo: ",
+    "Failed to update favorite": "No se pudo actualizar el favorito",
+    "Delete provider \"{0}\" from inventory?": "¿Eliminar el proveedor «{0}» del inventario?",
+    "Failed to delete provider": "No se pudo eliminar el proveedor",
+    "Refreshing…": "Actualizando…",
+    "Enter the Base URL first to detect capabilities.": "Introduce primero la URL base para detectar las capacidades.",
+    "Detecting...": "Detectando…",
+    "Failed to probe capabilities": "No se pudieron detectar las capacidades",
+    " · vision yes": " · con visión",
+    " · text only": " · solo texto",
+    " · {0} models found": " · {0} modelos encontrados",
+    "Detected: {0} tok ({1}{2}{3})": "Detectado: {0} tok ({1}{2}{3})",
+    "Could not start OpenAI OAuth": "No se pudo iniciar OAuth de OpenAI",
+    "Paste the full callback URL first.": "Pega primero la URL de retorno completa.",
+    "Exchanging code and fetching models...": "Canjeando el código y obteniendo los modelos…",
+    "Failed to complete OAuth connection": "No se pudo completar la conexión OAuth",
+    "Connected successfully ({0} models detected).": "Conexión establecida ({0} modelos detectados).",
+    "Disconnect and revoke ChatGPT OAuth tokens in Diablet?": "¿Desconectar ChatGPT y revocar sus tokens de OAuth en Diablet?",
+    "Disconnecting...": "Desconectando…",
+    "Failed to disconnect OAuth": "No se pudo desconectar OAuth",
+    "ChatGPT OAuth session disconnected and revoked.": "Se ha cerrado la sesión de ChatGPT OAuth y se han revocado los tokens.",
+    "The endpoint origin changed. Save without a key and delete the stored key for this provider? Cancel to enter a new key.": "Ha cambiado el origen del servidor. ¿Guardar sin clave y eliminar la clave anterior de este proveedor? Cancela para introducir otra clave.",
+    "Failed to save provider": "No se pudo guardar el proveedor",
+    "Remove from this message": "Quitar de este mensaje",
+    "Uploading file...": "Subiendo archivo…",
+    "Failed to upload file": "No se pudo subir el archivo",
+    "Upload error: ": "Error al subir: ",
+    "No history in the active session to compact.": "No hay historial que compactar en la sesión activa.",
+    "Compaction failed: ": "Error al compactar: ",
+    "Compacting requires the current turn to finish.": "Para compactar hay que esperar a que termine el turno actual.",
+    "Could not update intervention.": "No se pudo actualizar la intervención.",
+    "Unconfirmed. Check the turn before resending.": "Sin confirmar. Revisa el turno antes de reenviar.",
+    "Recovering...": "Recuperando…",
+    "Missing turn events": "Faltan eventos del turno",
+    "Another session was active in the same directory when this turn started.": "Había otra sesión activa en el mismo directorio al empezar este turno.",
+    "Thinking...": "Pensando…",
+    "Responding...": "Respondiendo…",
+    "Running bash...": "Ejecutando bash…",
+    "Unknown error": "Error desconocido",
+    "Waiting for turn confirmation": "Esperando confirmación del turno",
+    "Could not confirm delivery. Reload the chat before resending.": "No se pudo confirmar la entrega. Recarga el chat antes de reenviar.",
+    "Connected to turn": "Conectado al turno",
+    "Reconnecting...": "Reconectando…",
+    "Stopping...": "Deteniendo…",
+    "Could not confirm STOP. Retry.": "No se pudo confirmar la parada. Vuelve a intentarlo.",
+    "Cancelling compaction...": "Cancelando la compactación…",
+    "Summarize and compact session history (optional: focus)": "Resumir y compactar el historial de la sesión (tema opcional)",
+    "Path not allowed": "Ruta no permitida",
+    "Local miniapp on port ": "Miniapp local en el puerto ",
+    "Loading miniapp…": "Cargando miniapp…",
+    " · Check port ": " · Comprueba el puerto ",
+    " and verify the app is running.": " y verifica que la aplicación esté en marcha.",
+    "Could not load ": "No se pudo cargar ",
+    "Could not open miniapp. ": "No se pudo abrir la miniapp. ",
+    "Use an HTTP or HTTPS URL.": "Usa una URL HTTP o HTTPS.",
+    " · step {0}/{1}": " · paso {0}/{1}",
+    "{0} running": "{0} en curso",
+    "No scout runs recorded yet.": "Aún no hay ejecuciones de scout registradas.",
+    "(no prompt)": "(sin instrucciones)",
+    "Step {0} · bash": "Paso {0} · bash",
+    "Output pending…": "Salida pendiente…",
+    "Output ({0} {1})": "Salida ({0} {1})",
+    "Delegated prompt": "Instrucciones delegadas",
+    "Final response returned to main thread": "Respuesta final devuelta al hilo principal",
+    "(empty)": "(vacío)",
+    "Execution stopped (STOP / SIGKILL)": "Ejecución detenida (STOP / SIGKILL)",
+    "Stopped by operator": "Detenido por el operador",
+    "Scout error": "Error de scout",
+    "Verifying...": "Verificando…",
+    "Invalid master key": "Clave maestra incorrecta",
+    "This key is for API clients. The web interface requires the master key.": "Esta clave es para clientes de la API. La interfaz web requiere la clave maestra.",
+    "Authentication error": "Error de autenticación",
+    "Could not check authentication status.": "No se pudo comprobar el estado de autenticación.",
+    "Error connecting to Diablet.": "Error de conexión con Diablet.",
+    "now": "ahora",
+    "yesterday": "ayer",
+    "archived": "archivado",
+    "title": "título",
+    "active": "activo",
+    "line": "línea",
+    "lines": "líneas",
+    "done": "terminado",
+    "running": "en curso",
+    "completed": "completado",
+    "stopped": "detenido",
+    "unknown": "desconocido",
+    "Upload file": "Subir archivo",
+    "Paste screenshot": "Pegar captura",
+    "Run commands with": "Ejecuta comandos con",
+    "in this project, isolated from API keys and": "en este proyecto sin acceso a las claves de API ni a",
+    "No sessions yet.": "Aún no hay sesiones.",
+    "or send a message.": "o envía un mensaje.",
+    "Type at least 2 characters to search across sessions and compacted archives.": "Escribe al menos 2 caracteres para buscar en sesiones y copias anteriores a la compactación.",
+    "No matches for": "Sin resultados para",
+    "Open in canvas": "Abrir en el lienzo",
+    "STOPPED": "DETENIDO",
+    "Language": "Idioma",
+    "no manual changes": "sin cambios manuales",
+    "? All changes from that interval in this file will be undone.": "? Se desharán todos los cambios de ese intervalo en este archivo.",
+    "e.g. Laptop": "P. ej., Portátil",
+    ". Continuing resets step limits.": ". Al continuar se reinician los límites de pasos.",
+    "focus: {0}": "tema: {0}",
+    "1 session running": "1 sesión en curso",
+    "no chats": "sin chats",
+    "0 results": "0 resultados",
+    "no key": "sin clave",
+    "text only": "solo texto",
+    "model catalog": "catálogo de modelos",
+    "default value": "valor predeterminado",
+    "/compact can only run after the current turn finishes.": "Espera a que termine el turno actual para usar /compact.",
+    "1 running": "1 en curso",
+    "step {0}/{1}": "paso {0}/{1}",
+    "invalid master key": "Clave maestra incorrecta",
+    "authentication required": "Se requiere autenticación",
+    "parallel session limit reached (max 3)": "Se ha alcanzado el límite de sesiones paralelas (máximo 3)",
+    "Server restarted. Review history before continuing": "El servidor se ha reiniciado. Revisa el historial antes de continuar",
+    "Server restarted. Some commands have unconfirmed results. Verify side effects before continuing": "El servidor se ha reiniciado. Comprueba los efectos de los comandos sin confirmar antes de continuar",
+    "Vision is disabled for this model. Captures are preserved, but the model receives text only.": "La visión está desactivada para este modelo. Se conservan las capturas y el modelo solo recibe texto.",
+    "Provider rejected images. Continuing this turn with text only while preserving captures.": "El proveedor rechazó las imágenes. Este turno continúa solo con texto y se conservan las capturas.",
+    "Restored working memory from before the last edit.": "Se ha restaurado la memoria de trabajo anterior a la última edición.",
+    "Answer questions about Diablet": "Responder preguntas sobre Diablet",
+    "user": "usuario",
+    "assistant": "asistente",
+    "system": "sistema",
+    "tool": "herramienta",
+    "msg": "mensaje",
+    "Miniapp request unavailable": "Petición de la miniapp no disponible",
+    "PROJECTS_DIR is not configured": "PROJECTS_DIR no está configurado.",
+    "invalid project name (use only letters, numbers, '-', '_', or internal '.'; no '/' or '..')": "Usa letras, números, guiones, guiones bajos o puntos interiores. No se permiten «/» ni «..».",
+    "invalid project path": "La ruta del proyecto no es válida.",
+    "a project with that name already exists": "Ya existe un proyecto con ese nombre.",
+    "project not allowed": "Acceso al proyecto no permitido.",
+    "wait for the active turn to finish before changing project or model": "Espera a que termine el turno antes de cambiar de proyecto o modelo.",
+    "stop the active run before deleting this session": "Detén la ejecución activa antes de eliminar esta sesión.",
+    "No history to continue.": "No hay historial para continuar.",
+    "This pause is no longer available. Reload the session.": "La pausa ya no está disponible. Recarga la sesión.",
+    "This turn was already accepted. Reconnect via GET stream.": "El turno ya se aceptó. Vuelve a conectarte al flujo mediante GET.",
+    "session not found": "No se encontró la sesión.",
+    "session is empty; nothing to compact": "La sesión está vacía. No hay nada que compactar.",
+    "compaction stopped by user (STOP)": "El usuario detuvo la compactación (STOP).",
+    "message cannot be empty": "El mensaje no puede estar vacío.",
+    "invalid session format": "Formato de sesión no válido.",
+    "session exceeds 100 MiB": "La sesión supera los 100 MiB.",
+    "wait for the active turn to finish": "Espera a que termine el turno activo.",
+    "attachment not allowed": "Adjunto no permitido.",
+    "could not create session": "No se pudo crear la sesión.",
+    "unknown device key": "Clave de dispositivo desconocida.",
+    "could not revoke device key": "No se pudo revocar la clave del dispositivo.",
+    "could not save device key": "No se pudo guardar la clave del dispositivo.",
+    "provide name, project, and scope (chat or tasks)": "Indica el nombre, el proyecto y los permisos (chat o tasks).",
+    "alias (name) is required": "El alias es obligatorio.",
+    "model is required": "El modelo es obligatorio.",
+    "model not found": "No se encontró el modelo.",
+    "provider not found": "No se encontró el proveedor.",
+    "cannot delete the last model in inventory": "No puedes eliminar el último modelo del inventario.",
+    "base_url is required": "La URL base es obligatoria.",
+    "base_url is required to probe": "Indica la URL base para detectar las capacidades.",
+    "base_url must be a valid http:// or https:// URL without credentials, query parameters, or fragments": "Usa una URL base http:// o https:// válida sin credenciales, parámetros ni fragmentos.",
+    "context_window must be a positive integer": "La ventana de contexto debe ser un entero positivo.",
+    "input_cost_per_1m cannot be negative": "El coste de entrada no puede ser negativo.",
+    "output_cost_per_1m cannot be negative": "El coste de salida no puede ser negativo.",
+    "Provider origin changed. Enter a new key or clear/disconnect the previous one.": "Ha cambiado el origen del proveedor. Introduce una clave nueva o elimina la anterior.",
+    "invalid callback URL": "La URL de retorno no es válida.",
+    "ambiguous callback URL with duplicate parameters": "La URL de retorno contiene parámetros duplicados.",
+    "callback URL does not match the initiated redirect_uri": "La URL de retorno no coincide con la redirect_uri inicial.",
+    "paste the full callback URL (must include code and state)": "Pega la URL de retorno completa, incluidos code y state.",
+    "invalid or expired PKCE state; click \"Connect with ChatGPT\" to generate a new link": "El estado PKCE ha caducado o no es válido. Pulsa «Conectar con ChatGPT» para obtener otro enlace.",
+    "no OpenAI OAuth profile connected": "No hay ningún perfil de OpenAI conectado mediante OAuth.",
+    "ChatGPT OAuth session expired or disconnected; reconnect in Model Inventory": "La sesión OAuth de ChatGPT ha caducado o se ha desconectado. Vuelve a conectarte en el inventario de modelos.",
+    "OpenAI did not return an access_token": "OpenAI no devolvió un access_token.",
+    "1 img": "1 imág.",
+    "running...": "en curso…",
+    "Retry {0} in {1}": "Reintento {0} en {1}",
+    "1 model": "1 modelo",
+    "wait for active runs to finish before cleaning up": "Espera a que terminen las ejecuciones activas antes de limpiar.",
+    "1 change": "1 cambio"
+  };
+  const LS_LANGUAGE = "diablet.language";
+  let language = "en";
+  try { if (localStorage.getItem(LS_LANGUAGE) === "es") language = "es"; } catch (_) {}
+
+  function ui(en, ...values) {
+    const text = language === "es" && Object.hasOwn(ES, en) ? ES[en] : en;
+    return values.length ? text.replace(/\{(\d+)\}/g, (_, i) => values[i]) : text;
+  }
+
+  // Capture the static shell before any session, provider or user data is rendered.
+  const shellLabels = [];
+  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  while (walker.nextNode()) {
+    const node = walker.currentNode;
+    if (node.parentElement.tagName === "SCRIPT") continue;
+    const original = node.data;
+    const key = original.trim();
+    if (Object.hasOwn(ES, key)) shellLabels.push(() => {
+      node.data = original.replace(key, () => ui(key));
+    });
+  }
+  for (const attr of ["title", "aria-label", "placeholder", "alt"]) {
+    for (const el of document.querySelectorAll("[" + attr + "]")) {
+      const key = el.getAttribute(attr);
+      if (Object.hasOwn(ES, key)) shellLabels.push(() => el.setAttribute(attr, ui(key)));
+    }
+  }
+
+  // Message cards can outlive a language change, including in detached SSE fragments.
+  function liveLabel(el, render) {
+    el.dataset.uiLabel = "";
+    el.refreshLabel = render;
+    render();
+  }
+
+  function applyLanguage() {
+    document.documentElement.lang = language;
+    for (const update of shellLabels) update();
+    for (const button of document.querySelectorAll("[data-lang]")) {
+      button.setAttribute("aria-pressed", String(button.dataset.lang === language));
+    }
+  }
+  applyLanguage();
+
+  function noticeText(text) {
+    if (language !== "es" || typeof text !== "string" || !text) return text;
+    return ui(text)
+      .replace(/^Step limit of (\d+) reached$/, "Límite de pasos alcanzado ($1)")
+      .replace(/^Token budget of (\d+) reached$/, "Límite de tokens alcanzado ($1)")
+      .replace(/^Estimated budget of (\S+) USD reached$/, "Presupuesto estimado agotado ($1 USD)")
+      .replace(/^Time budget reached /, "Tiempo agotado ")
+      .replace(/^Invalid memory edit\. Restored last valid memory /, "Edición no válida. Se recuperó la última memoria válida ")
+      .replace(/^Memory edited · /, "Memoria editada · ")
+      .replace(/^Memory pruned · /, "Memoria recortada · ")
+      .replace(/ messages · (.*) bytes\. Visible chat preserved\.$/, " mensajes · $1 bytes. Se conservó el chat visible.")
+      .replace(/^Automatic rescue on context overflow · (.*) messages \((\d+) recent intact\) · (.*) tok\. Backup: /,
+        "Recuperación por exceso de contexto · $1 mensajes ($2 recientes intactos) · $3 tok. Copia: ");
+  }
 
   const rawFetch = window.fetch.bind(window);
   let authEnabled = false;
@@ -1664,6 +2282,7 @@
   const elAuthForm = document.getElementById("authForm");
   const elAuthTokenInput = document.getElementById("authTokenInput");
   const elBtnAuthLogin = document.getElementById("btnAuthLogin");
+  let authErrorMessage = "";
   const elAuthError = document.getElementById("authError");
 
   const elWorkspaceSplit = document.getElementById("workspaceSplit");
@@ -1855,17 +2474,17 @@
     const headLeft = document.createElement("div");
     headLeft.className = "queue-head-left";
     const title = document.createElement("span");
-    withIcon(title, "queue", ` Queue (${items.length})`);
+    withIcon(title, "queue", ui(" Queue ({0})", items.length));
     headLeft.appendChild(title);
     if (isPaused) {
       const badge = document.createElement("span");
       badge.className = "queue-paused-badge";
-      badge.textContent = "Paused";
+      badge.textContent = ui("Paused");
       headLeft.appendChild(badge);
     } else if (running) {
       const hint = document.createElement("span");
       hint.className = "queue-hint";
-      hint.textContent = "Will send when the current turn finishes";
+      hint.textContent = ui("Will send when the current turn finishes");
       headLeft.appendChild(hint);
     }
 
@@ -1875,7 +2494,7 @@
       const btnResume = document.createElement("button");
       btnResume.type = "button";
       btnResume.className = "icon-btn";
-      withIcon(btnResume, "play", isPaused ? "Resume queue" : "Send next");
+      withIcon(btnResume, "play", isPaused ? ui("Resume queue") : ui("Send next"));
       btnResume.disabled = isCompacting || selectionPending || running;
       btnResume.addEventListener("click", () => {
         pausedQueues.delete(sid);
@@ -1889,7 +2508,7 @@
     const btnClear = document.createElement("button");
     btnClear.type = "button";
     btnClear.className = "icon-btn";
-    btnClear.textContent = "Clear";
+    btnClear.textContent = ui("Clear");
     btnClear.addEventListener("click", () => {
       clearQueueFor(sid);
       renderQueueBar();
@@ -1914,7 +2533,7 @@
       const txt = document.createElement("span");
       txt.className = "queue-text";
       const clean = (item.text || "").trim().replace(/\s+/g, " ");
-      txt.textContent = clean || "(uploads only)";
+      txt.textContent = clean || ui("(uploads only)");
       txt.title = item.text || "";
 
       row.appendChild(num);
@@ -1935,7 +2554,7 @@
       btnEdit.type = "button";
       btnEdit.className = "session-act-btn";
       withIcon(btnEdit, "edit");
-      btnEdit.title = "Move back to composer to edit";
+      btnEdit.title = ui("Move back to composer to edit");
       btnEdit.addEventListener("click", () => {
         const q = queueFor(sid);
         const [removed] = q.splice(idx, 1);
@@ -1958,7 +2577,7 @@
       btnRem.type = "button";
       btnRem.className = "session-act-btn del";
       withIcon(btnRem, "close");
-      btnRem.title = "Remove from queue";
+      btnRem.title = ui("Remove from queue");
       btnRem.addEventListener("click", () => {
         const q = queueFor(sid);
         q.splice(idx, 1);
@@ -2069,9 +2688,11 @@
     if (text) node.append(text);
   }
 
-  function toolState(rec, state, label) {
+  function toolState(rec, state, label, suffix = "") {
     rec.stateBadge.className = "badge " + state;
-    withIcon(rec.stateBadge, state === "err" ? "alert" : "check", label);
+    liveLabel(rec.stateBadge, () => {
+      withIcon(rec.stateBadge, state === "err" ? "alert" : "check", ui(label) + suffix);
+    });
   }
 
   function disclosure(summary, text) {
@@ -2099,7 +2720,7 @@
   }
 
   function formatNumber(n) {
-    return Number(n || 0).toLocaleString("en-US");
+    return Number(n || 0).toLocaleString(language === "es" ? "es-ES" : "en-US");
   }
 
   function formatCompactTokens(n) {
@@ -2139,7 +2760,7 @@
 
     elCtxIndicator.style.setProperty("--pct", Math.min(100, pct));
     elCtxIndicator.querySelector("span").textContent = `Ctx ${pct}% (${formatCompactTokens(activeContextTokens)}/${formatCompactTokens(win)})`;
-    elCtxIndicator.title = `Inspect context and resources · Context used: ${formatNumber(activeContextTokens)} / ${formatNumber(win)} tokens (${pct}%)`;
+    elCtxIndicator.title = ui("Inspect context and resources · Context used: {0} / {1} tokens ({2}%)", formatNumber(activeContextTokens), formatNumber(win), pct);
     elCtxIndicator.classList.remove("warn", "danger");
     if (pct >= 90) {
       elCtxIndicator.classList.add("danger");
@@ -2149,7 +2770,7 @@
 
     elBtnCompact.disabled = isSessionRunning(activeSessionId) || isCompacting || selectionPending || !currentModel() || !activeSessionId || !activeSessionHasMessages;
     elBtnCompact.classList.toggle("working", isCompacting);
-    elBtnCompact.querySelector("span").textContent = isCompacting ? "Compacting…" : "Compact";
+    elBtnCompact.querySelector("span").textContent = isCompacting ? ui("Compacting…") : ui("Compact");
   }
 
   // ---------- Inspector for last input, usage, and storage ----------
@@ -2159,7 +2780,7 @@
   let resourceVersion = 0;
 
   function cacheUsage(meta) {
-    if (!meta.cache_input_tokens) return "No data";
+    if (!meta.cache_input_tokens) return ui("No data");
     return formatNumber(meta.cache_read_tokens) + " · " +
       Math.round(100 * (meta.cache_read_tokens || 0) / meta.cache_input_tokens) + "%";
   }
@@ -2187,36 +2808,36 @@
       method: "POST", headers: {"Content-Type":"application/json"}, body: JSON.stringify(body)
     });
     const data = await resp.json();
-    if (!resp.ok) throw new Error(data.error || "HTTP " + resp.status);
+    if (!resp.ok) throw new Error(noticeText(data.error) || "HTTP " + resp.status);
     return data;
   }
 
   function renderContext(data, id) {
     const last = data.last;
     if (!last) {
-      resourceNode(resourceBody, "p", "No request recorded for this session yet.");
+      resourceNode(resourceBody, "p", ui("No request recorded for this session yet."));
       return;
     }
     resourceTotals([
-      ["Last input · estimate", "~" + formatNumber(last.estimated_tokens) + " tok"],
-      ["Messages sent", last.messages.length],
-      ["Messages in memory now", data.count]
+      [ui("Last input · estimate"), "~" + formatNumber(last.estimated_tokens) + " tok"],
+      [ui("Messages sent"), last.messages.length],
+      [ui("Messages in memory now"), data.count]
     ]);
-    const kind = last.kind === "compact" ? "Compaction" : "Step " + last.step;
-    resourceNode(resourceBody, "p", kind + " · " + last.model + " · " + last.provider_id + " · " + new Date(last.at).toLocaleString("en-US"));
+    const kind = last.kind === "compact" ? ui("Compaction") : ui("Step ") + last.step;
+    resourceNode(resourceBody, "p", kind + " · " + last.model + " · " + last.provider_id + " · " + new Date(last.at).toLocaleString(language === "es" ? "es-ES" : "en-US"));
     const changes = data.changes || [];
     const memory = resourceNode(resourceBody, "details", null);
-    resourceNode(memory, "summary", "Working memory · " + (changes.length ? changes.length + " changes" : "no manual changes"));
+    resourceNode(memory, "summary", ui("Working memory · ") + (changes.length === 1 ? ui("1 change") : changes.length ? changes.length + ui(" changes") : ui("no manual changes")));
     memory.open = changes.length > 0;
     resourceNode(memory, "p", data.memory_path);
     for (const change of changes.slice().reverse()) {
-      resourceNode(memory, "div", new Date(change.at).toLocaleString("en-US") + " · " + change.detail, "memory-event");
+      resourceNode(memory, "div", new Date(change.at).toLocaleString(language === "es" ? "es-ES" : "en-US") + " · " + noticeText(change.detail), "memory-event");
     }
     if (data.can_restore) {
-      const restore = resourceNode(memory, "button", "Undo last edit", "icon-btn");
+      const restore = resourceNode(memory, "button", ui("Undo last edit"), "icon-btn");
       restore.id = "restoreMemory";
       restore.onclick = async () => {
-        if (id !== activeSessionId || !confirm("Restore working memory to before the last edit? Subsequent messages will be preserved.")) return;
+        if (id !== activeSessionId || !confirm(ui("Restore working memory to before the last edit? Subsequent messages will be preserved."))) return;
         restore.disabled = true;
         try {
           const result = await resourceJSON("/api/sessions/" + encodeURIComponent(id) + "/memory/restore", {});
@@ -2231,20 +2852,20 @@
         }
       };
     }
-    resourceNode(resourceBody, "h3", "Last context sent");
-    resourceNode(resourceBody, "p", "Sent images are listed without their base64 payload.");
-    const names = { user: "User", assistant: "Diablet", tool: "Bash", system: "System" };
+    resourceNode(resourceBody, "h3", ui("Last context sent"));
+    resourceNode(resourceBody, "p", ui("Sent images are listed without their base64 payload."));
+    const names = { user: ui("User"), assistant: "Diablet", tool: "Bash", system: ui("System") };
     last.messages.forEach((m, i) => {
       const block = resourceNode(resourceBody, "details", null);
-      const preview = typeof m.content === "string" ? m.content : "Input with images";
+      const preview = typeof m.content === "string" ? m.content : ui("Input with images");
       const title = (i + 1) + " · " + (names[m.role] || m.role) + " · " +
-        (m.tool_calls?.length ? "Bash calls" : preview.slice(0, 76).replace(/\s+/g," ") + (preview.length > 76 ? "…" : ""));
+        (m.tool_calls?.length ? ui("Bash calls") : preview.slice(0, 76).replace(/\s+/g," ") + (preview.length > 76 ? "…" : ""));
       resourceNode(block, "summary", title);
       resourceNode(block, "pre", JSON.stringify(m, null, 2));
     });
     if (last.tools) {
       const tools = resourceNode(resourceBody, "details", null);
-      resourceNode(tools, "summary", "Tool · Bash");
+      resourceNode(tools, "summary", ui("Tool · Bash"));
       resourceNode(tools, "pre", JSON.stringify(last.tools, null, 2));
     }
   }
@@ -2252,15 +2873,15 @@
   function renderUsage(data) {
     const u = data.total;
     resourceTotals([
-      ["Input tokens", (u.estimated_tokens ? "~" : "") + formatNumber(u.prompt_tokens)],
-      ["Output tokens", (u.estimated_tokens ? "~" : "") + formatNumber(u.completion_tokens)],
-      ["Cache reads", cacheUsage(u)],
-      ["Estimated cost", formatCost(u.cost_usd)]
+      [ui("Input tokens"), (u.estimated_tokens ? "~" : "") + formatNumber(u.prompt_tokens)],
+      [ui("Output tokens"), (u.estimated_tokens ? "~" : "") + formatNumber(u.completion_tokens)],
+      [ui("Cache reads"), cacheUsage(u)],
+      [ui("Estimated cost"), formatCost(u.cost_usd)]
     ]);
-    resourceNode(resourceBody, "p", "Recorded usage across retained sessions, including continuations and compactions. Cache rate only includes turns with provider data. ~ marks an estimate.");
+    resourceNode(resourceBody, "p", ui("Recorded usage across retained sessions, including continuations and compactions. Cache rate only includes turns with provider data. ~ marks an estimate."));
     const group = resourceNode(resourceBody, "select", null, "model-select");
-    group.setAttribute("aria-label", "Group usage");
-    for (const [key,label] of [["sessions","By session"],["projects","By project"],["models","By model"]]) {
+    group.setAttribute("aria-label", ui("Group usage"));
+    for (const [key,label] of [["sessions",ui("By session")],["projects",ui("By project")],["models",ui("By model")]]) {
       resourceNode(group, "option", label).value = key;
     }
     const box = resourceNode(resourceBody, "div", null, "resource-table");
@@ -2268,21 +2889,21 @@
       box.replaceChildren();
       const table = resourceNode(box, "table", null);
       const head = table.createTHead().insertRow();
-      for (const label of ["Name","Runs","Steps","Bash","Input","Output","Cache","Time","USD"]) {
+      for (const label of [ui("Name"),ui("Runs"),ui("Steps"),"Bash",ui("Input"),ui("Output"),ui("Cache"),ui("Time"),"USD"]) {
         resourceNode(head, "th", label);
       }
       const body = table.createTBody();
       for (const row of data[group.value]) {
         const tr = body.insertRow();
         if (group.value === "sessions" && row.id === activeSessionId) tr.className = "selected";
-        tr.title = row.id + " · " + row.compacts + " compactions";
+        tr.title = row.id + " · " + row.compacts + ui(" compactions");
         const mark = row.estimated_tokens ? "~" : "";
         for (const value of [row.name, row.runs, row.steps, row.bash_calls, mark + formatNumber(row.prompt_tokens),
           mark + formatNumber(row.completion_tokens), cacheUsage(row), formatDuration(row.duration_ms), formatCost(row.cost_usd)]) {
           tr.insertCell().textContent = value;
         }
       }
-      if (!data[group.value].length) resourceNode(box, "p", "No usage recorded yet.");
+      if (!data[group.value].length) resourceNode(box, "p", ui("No usage recorded yet."));
     };
     group.onchange();
   }
@@ -2309,16 +2930,16 @@
   }
 
   function renderTransfer(id, project) {
-    resourceNode(resourceBody, "h3", "Copy session");
-    resourceNode(resourceBody, "p", "Includes chat history, working memory, and tool screenshots. Uploads, backups, and project files stay here. The JSON may contain private data.");
+    resourceNode(resourceBody, "h3", ui("Copy session"));
+    resourceNode(resourceBody, "p", ui("Includes chat history, working memory, and tool screenshots. Uploads, backups, and project files stay here. The JSON may contain private data."));
     const row = resourceNode(resourceBody, "div", null, "dialog-actions");
-    const save = resourceNode(row, "button", "Export JSON", "icon-btn");
+    const save = resourceNode(row, "button", ui("Export JSON"), "icon-btn");
     save.disabled = !id;
     save.onclick = async () => {
       save.disabled = true;
       try {
         const response = await fetch("/api/sessions/" + encodeURIComponent(id) + "/export", {cache:"no-store"});
-        if (!response.ok) throw new Error((await response.json()).error);
+        if (!response.ok) throw new Error(noticeText((await response.json()).error));
         const link = document.createElement("a");
         link.href = URL.createObjectURL(await response.blob());
         link.download = id + ".diablet.json";
@@ -2331,19 +2952,19 @@
     file.type = "file";
     file.hidden = true;
     file.accept = ".json";
-    const load = resourceNode(row, "button", "Import JSON", "icon-btn");
+    const load = resourceNode(row, "button", ui("Import JSON"), "icon-btn");
     load.onclick = () => file.click();
     file.onchange = async () => {
       const selected = file.files[0];
       file.value = "";
-      if (!selected || !confirm("Open a new session in " + projectDisplayName(project) + " using the default model? Only import trusted files — memory can contain instructions.")) return;
+      if (!selected || !confirm(ui("Open a new session in ") + projectDisplayName(project) + ui(" using the default model? Only import trusted files — memory can contain instructions."))) return;
       load.disabled = true;
       try {
         const response = await fetch("/api/sessions/import?project_id=" + encodeURIComponent(project), {
           method: "POST", headers: {"Content-Type":"application/json"}, body: selected
         });
         const data = await response.json();
-        if (!response.ok) throw new Error(data.error);
+        if (!response.ok) throw new Error(noticeText(data.error));
         sessionsList.unshift(data.session);
         renderSessionsList();
         if (load.isConnected) {
@@ -2357,15 +2978,15 @@
 
   function renderStorage(data) {
     renderTransfer(activeSessionId, activeProjectId);
-    resourceNode(resourceBody, "h3", "Storage");
+    resourceNode(resourceBody, "h3", ui("Storage"));
     const files = data.files || [];
-    resourceTotals([["Managed files",formatBytes(data.total_bytes)],["Unreferenced · older than 30 days",formatBytes(data.eligible_bytes)]]);
-    resourceNode(resourceBody, "p", "References from chat, memory, backups, and pending uploads in this tab are protected. Check paths used in other projects or tabs before deleting.");
+    resourceTotals([[ui("Managed files"),formatBytes(data.total_bytes)],[ui("Unreferenced · older than 30 days"),formatBytes(data.eligible_bytes)]]);
+    resourceNode(resourceBody, "p", ui("References from chat, memory, backups, and pending uploads in this tab are protected. Check paths used in other projects or tabs before deleting."));
     if (!files.length) {
-      resourceNode(resourceBody, "p", "No old unreferenced files.");
+      resourceNode(resourceBody, "p", ui("No old unreferenced files."));
       return;
     }
-    const remove = resourceNode(resourceBody, "button", "Delete selected", "icon-btn btn-danger");
+    const remove = resourceNode(resourceBody, "button", ui("Delete selected"), "icon-btn btn-danger");
     remove.disabled = true;
     const selection = new Set();
     for (const file of files) {
@@ -2376,13 +2997,13 @@
         if (check.checked) selection.add(file.token);
         else selection.delete(file.token);
         remove.disabled = selection.size === 0;
-        remove.textContent = "Delete selected (" + selection.size + ")";
+        remove.textContent = ui("Delete selected (") + selection.size + ")";
       };
       resourceNode(label, "span", file.kind + " / " + file.name);
       resourceNode(label, "small", formatBytes(file.size));
     }
     remove.onclick = () => {
-      if (selection.size && confirm("Permanently delete the selected files (" + selection.size + ")?")) {
+      if (selection.size && confirm(ui("Permanently delete the selected files (") + selection.size + ")?")) {
         loadResources("storage", [...selection]);
       }
     };
@@ -2424,37 +3045,37 @@
   function renderGit(data) {
     resourceNode(resourceBody, "h3", data.project + " · " + data.branch);
     if (!data.unstaged && !data.staged && !data.untracked) {
-      resourceNode(resourceBody, "p", "No local changes.");
+      resourceNode(resourceBody, "p", ui("No local changes."));
     }
-    showDiff(resourceBody, "Unstaged", data.unstaged);
-    showDiff(resourceBody, "Staged", data.staged);
-    showDiff(resourceBody, "Untracked", data.untracked, false);
-    resourceNode(resourceBody, "h3", "Recovery checkpoints");
+    showDiff(resourceBody, ui("Unstaged"), data.unstaged);
+    showDiff(resourceBody, ui("Staged"), data.staged);
+    showDiff(resourceBody, ui("Untracked"), data.untracked, false);
+    resourceNode(resourceBody, "h3", ui("Recovery checkpoints"));
     if (data.points_error) {
       resourceNode(resourceBody, "p", data.points_error);
       return;
     }
-    resourceNode(resourceBody, "p", "Save a checkpoint before and after working. Only includes tracked index files, without submodules. Snapshots are stored in the workspace.");
-    const save = resourceNode(resourceBody, "button", "Save checkpoint", "icon-btn active");
+    resourceNode(resourceBody, "p", ui("Save a checkpoint before and after working. Only includes tracked index files, without submodules. Snapshots are stored in the workspace."));
+    const save = resourceNode(resourceBody, "button", ui("Save checkpoint"), "icon-btn active");
     save.onclick = () => changePoint(save, data.project, {action:"save"});
     for (const [i, point] of (data.points || []).entries()) {
-      resourceNode(resourceBody, "div", (i ? "Previous" : "Latest") + " · " +
-        new Date(point.time * 1000).toLocaleString("en-US") + " · " + point.id.slice(0,8));
+      resourceNode(resourceBody, "div", (i ? ui("Previous") : ui("Latest")) + " · " +
+        new Date(point.time * 1000).toLocaleString(language === "es" ? "es-ES" : "en-US") + " · " + point.id.slice(0,8));
     }
     if (data.undo_error) resourceNode(resourceBody, "p", data.undo_error);
     if (!data.changed) return;
     if (!data.changed.length) {
-      resourceNode(resourceBody, "p", "Both checkpoints are identical.");
+      resourceNode(resourceBody, "p", ui("Both checkpoints are identical."));
       return;
     }
-    showDiff(resourceBody, "Changes between the last two checkpoints", data.patch);
-    resourceNode(resourceBody, "p", "Review all edits to the file, including external changes. If the file changed after the latest checkpoint, restore will be blocked.");
+    showDiff(resourceBody, ui("Changes between the last two checkpoints"), data.patch);
+    resourceNode(resourceBody, "p", ui("Review all edits to the file, including external changes. If the file changed after the latest checkpoint, restore will be blocked."));
     for (const file of data.changed) {
       const row = resourceNode(resourceBody, "div", null, "storage-file");
       resourceNode(row, "span", file);
-      const undo = resourceNode(row, "button", "Undo", "icon-btn btn-danger");
+      const undo = resourceNode(row, "button", ui("Undo"), "icon-btn btn-danger");
       undo.onclick = () => {
-        if (confirm("Restore " + JSON.stringify(file) + " to the previous checkpoint in " + data.project + "? All changes from that interval in this file will be undone.")) {
+        if (confirm(ui("Restore ") + JSON.stringify(file) + ui(" to the previous checkpoint in ") + data.project + ui("? All changes from that interval in this file will be undone."))) {
           changePoint(undo, data.project, {action:"undo", file, after:data.points[0].id, before:data.points[1].id});
         }
       };
@@ -2463,25 +3084,25 @@
 
   function renderDevices(data) {
     const devices = data.devices || [];
-    const scopeLabel = {chat:"Chat & uploads", tasks:"Scheduled tasks"};
-    resourceNode(resourceBody, "h3", "Device access");
-    resourceNode(resourceBody, "p", "Each key grants agent access and API usage. The project sets the starting directory. Bash retains access to the shared environment. Only share keys with trusted clients.");
+    const scopeLabel = {chat:ui("Chat & uploads"), tasks:ui("Scheduled tasks")};
+    resourceNode(resourceBody, "h3", ui("Device access"));
+    resourceNode(resourceBody, "p", ui("Each key grants agent access and API usage. The project sets the starting directory. Bash retains access to the shared environment. Only share keys with trusted clients."));
     const form = resourceNode(resourceBody, "form", null, "device-form model-row");
     const grid = resourceNode(form, "div", null, "form-grid");
     function field(label, kind) {
       return resourceNode(resourceNode(grid, "label", label, "form-field"), kind, null);
     }
-    const name = field("Name", "input");
+    const name = field(ui("Name"), "input");
     name.required = true;
     name.autocomplete = "off";
     name.maxLength = 70;
-    name.placeholder = "e.g. Laptop";
-    const project = field("Project", "select");
-    for (const p of projectsList) project.add(new Option(p.name, p.id, false, p.id === activeProjectId));
-    const scope = field("Scope", "select");
+    name.placeholder = ui("e.g. Laptop");
+    const project = field(ui("Project"), "select");
+    for (const p of projectsList) project.add(new Option(projectDisplayName(p.id), p.id, false, p.id === activeProjectId));
+    const scope = field(ui("Scope"), "select");
     for (const [id,label] of Object.entries(scopeLabel)) scope.add(new Option(label, id));
     const actions = resourceNode(form, "div", null, "form-actions");
-    const create = resourceNode(actions, "button", "Create key", "icon-btn active");
+    const create = resourceNode(actions, "button", ui("Create key"), "icon-btn active");
     create.type = "submit";
     const issued = resourceNode(resourceBody, "div", null, "model-row device-secret");
     issued.hidden = true;
@@ -2489,20 +3110,20 @@
     const list = resourceNode(resourceBody, "div", null, "models-list");
     function renderList() {
       list.replaceChildren();
-      heading.textContent = "Active keys (" + devices.length + ")";
+      heading.textContent = ui("Active keys (") + devices.length + ")";
       for (const d of devices.slice().reverse()) {
         const row = resourceNode(list, "div", null, "model-row model-row-top");
         const info = resourceNode(row, "div", null, "model-row-info device-name");
         resourceNode(info, "strong", d.name);
         resourceNode(info, "div", [scopeLabel[d.scope], projectDisplayName(d.project_id),
-          new Date(d.created_at).toLocaleString("en-US"), d.id.slice(0,8)].join(" · "), "form-hint");
-        const revoke = resourceNode(row, "button", "Revoke", "icon-btn btn-danger");
+          new Date(d.created_at).toLocaleString(language === "es" ? "es-ES" : "en-US"), d.id.slice(0,8)].join(" · "), "form-hint");
+        const revoke = resourceNode(row, "button", ui("Revoke"), "icon-btn btn-danger");
         revoke.onclick = async () => {
-          if (!confirm("Revoke key for " + d.name + " and stop its running executions?")) return;
+          if (!confirm(ui("Revoke key for ") + d.name + ui(" and stop its running executions?"))) return;
           revoke.disabled = true;
           try {
             const response = await fetch("/api/devices?id=" + encodeURIComponent(d.id), {method:"DELETE"});
-            if (!response.ok) throw new Error((await response.json()).error);
+            if (!response.ok) throw new Error(noticeText((await response.json()).error));
             if (list.isConnected) loadResources("devices");
           } catch (error) { revoke.disabled = false; alert(error.message); }
         };
@@ -2520,17 +3141,17 @@
         renderList();
         form.hidden = true;
         issued.hidden = false;
-        resourceNode(issued, "p", "Save the key for " + result.device.name + " now. It is only shown once.");
+        resourceNode(issued, "p", ui("Save the key for ") + result.device.name + ui(" now. It is only shown once."));
         const line = resourceNode(issued, "div", null, "input-with-btn form-field");
         const key = resourceNode(line, "input", null);
         key.readOnly = true;
         key.autocomplete = "off";
-        key.setAttribute("aria-label", "New key");
+        key.setAttribute("aria-label", ui("New key"));
         key.value = result.token;
         key.onfocus = () => key.select();
         const buttons = resourceNode(issued, "div", null, "dialog-actions");
-        resourceNode(buttons, "button", "Copy", "icon-btn active").onclick = e => copyText(key.value, e.currentTarget);
-        resourceNode(buttons, "button", "Done").onclick = () => loadResources("devices");
+        resourceNode(buttons, "button", ui("Copy"), "icon-btn active").onclick = e => copyText(key.value, e.currentTarget);
+        resourceNode(buttons, "button", ui("Done")).onclick = () => loadResources("devices");
       } catch (error) { alert(error.message); create.disabled = false; }
     };
   }
@@ -2542,10 +3163,10 @@
     for (const btn of resourceDialog.querySelectorAll("[data-view]")) {
       btn.setAttribute("aria-pressed", String(btn.dataset.view === view));
     }
-    resourceBody.textContent = "Loading…";
+    resourceBody.textContent = ui("Loading…");
     try {
       if (view === "context" && !id) {
-        resourceBody.textContent = "Select a session to inspect its context.";
+        resourceBody.textContent = ui("Select a session to inspect its context.");
         return;
       }
       const data = view === "context" ? await resourceJSON("/api/sessions/" + encodeURIComponent(id) + "/context")
@@ -2615,9 +3236,9 @@
       clearTimeout(btn.copyTimer);
       btn.classList.toggle("copied", ok);
       btn.classList.toggle("copy-failed", !ok);
-      withIcon(btn, ok ? "check" : "alert", ok ? "Copied" : "Copy failed");
+      withIcon(btn, ok ? "check" : "alert", ok ? ui("Copied") : ui("Copy failed"));
       btn.copyTimer = setTimeout(() => {
-        withIcon(btn, "copy", "Copy");
+        withIcon(btn, "copy", ui("Copy"));
         btn.classList.remove("copied", "copy-failed");
       }, 1500);
     }
@@ -2681,7 +3302,7 @@
   }).observe(elMessages);
 
   function setStatus(mode, label) {
-    elStatusText.textContent = label;
+    elStatusText.textContent = typeof label === "function" ? label() : ui(label);
     elStatusDot.className = "brand-dot" + (mode ? " " + mode : "");
   }
 
@@ -2709,8 +3330,8 @@
     const enabled = alertsEnabled();
     elBtnAlerts.setAttribute("aria-pressed", String(enabled));
     const blocked = Notification.permission === "denied";
-    withIcon(elBtnAlerts, "bell", blocked ? "Alerts blocked" : enabled ? "Alerts on" : "Enable alerts");
-    elBtnAlerts.title = "Background turn notifications while Diablet stays connected";
+    withIcon(elBtnAlerts, "bell", blocked ? ui("Alerts blocked") : enabled ? ui("Alerts on") : ui("Enable alerts"));
+    elBtnAlerts.title = ui("Background turn notifications while Diablet stays connected");
   }
   elBtnAlerts.addEventListener("click", async () => {
     try {
@@ -2721,8 +3342,8 @@
         for (const item of await reg?.getNotifications() || []) item.close();
       }
       else if (await Notification.requestPermission() === "granted") localStorage.setItem(LS_ALERTS, "1");
-      else if (Notification.permission === "denied") alert("Allow notifications for Diablet in your browser settings.");
-    } catch (_) { alert("This browser cannot enable notifications."); }
+      else if (Notification.permission === "denied") alert(ui("Allow notifications for Diablet in your browser settings."));
+    } catch (_) { alert(ui("This browser cannot enable notifications.")); }
     renderAlerts();
     updateBadge();
   });
@@ -2769,7 +3390,7 @@
     if (pending && notify && alertsEnabled()) {
       navigator.serviceWorker.ready.then(reg => {
         if (localStorage.getItem(key) === "unread:" + turn.id && alertsEnabled()) return reg.showNotification("Diablet", {
-          body: alertStates[turn.state], icon: "/icon.svg", tag: "diablet-" + id, data: { session: id }
+          body: ui(alertStates[turn.state]), icon: "/icon.svg", tag: "diablet-" + id, data: { session: id }
         });
       }).catch(() => {});
     }
@@ -2819,14 +3440,14 @@
     const shared = sessionsList.some(s => s.id !== activeSessionId &&
       s.project_id === activeProjectId && isSessionRunning(s.id));
     const notice = document.getElementById("sessionNotice");
-    notice.textContent = missingModel ? "Provider unavailable. Choose another model to continue."
-      : shared ? "Another session is active in this directory. File changes may overlap." : "";
+    notice.textContent = missingModel ? ui("Provider unavailable. Choose another model to continue.")
+      : shared ? ui("Another session is active in this directory. File changes may overlap.") : "";
     notice.hidden = !notice.textContent;
     const pause = sessionsList.find(s => s.id === activeSessionId)?.pause;
     elPauseBar.hidden = !pause || activeBusy;
     elBtnContinue.disabled = activeBusy || missingModel || selectionPending || !pause;
     if (pause) {
-      elPauseReason.textContent = "Paused · " + pause.pause_reason + ". Continuing resets step limits.";
+      elPauseReason.textContent = ui("Paused · ") + noticeText(pause.pause_reason) + ui(". Continuing resets step limits.");
     }
     elModelSelect.disabled = activeBusy || selectionPending;
     const queueEligible = Boolean(activeSessionId) && activeBusy && !isCompacting;
@@ -2835,17 +3456,17 @@
       privateDraft.uploading > 0 || privateDraft.files.length > 0;
     elInterventionBar.hidden = !stream?.pending;
     if (stream?.pending) {
-      elInterventionBar.firstElementChild.textContent = "Next step · " + stream.pending.message;
+      elInterventionBar.firstElementChild.textContent = ui("Next step · ") + stream.pending.message;
       elInterventionBar.title = stream.pending.message;
     }
     elBtnSend.disabled = (activeBusy && !queueEligible) || missingModel || selectionPending || privateDraft.uploading > 0;
     if (queueEligible) {
-      withIcon(elBtnSend, "plus", "Queue");
-      elBtnSend.title = "Add message to this session's queue (sent when the current turn finishes)";
+      withIcon(elBtnSend, "plus", ui("Queue"));
+      elBtnSend.title = ui("Add message to this session's queue (sent when the current turn finishes)");
       elBtnSend.classList.add("queue-mode");
     } else {
-      elBtnSend.innerHTML = "<span>Send</span>" + icon("up");
-      elBtnSend.title = "Send message (Enter)";
+      elBtnSend.innerHTML = "<span>" + ui("Send") + "</span>" + icon("up");
+      elBtnSend.title = ui("Send message (Enter)");
       elBtnSend.classList.remove("queue-mode");
     }
     elBtnPlus.disabled = isCompacting;
@@ -2855,18 +3476,18 @@
     elBtnStop.classList.toggle("idle", !activeBusy);
     renderQueueBar();
     if (isCompacting) {
-      setStatus("busy", "Compacting...");
+      setStatus("busy", ui("Compacting..."));
     } else if (stream) {
-      setStatus(stream.statusMode || "busy", stream.statusText || "Running...");
+      setStatus(stream.statusMode || "busy", stream.statusText || ui("Running..."));
     } else if (activeSessionId && serverRunningSessions.has(activeSessionId)) {
-      setStatus("busy", "Running on server...");
+      setStatus("busy", ui("Running on server..."));
     } else if (pause) {
-      setStatus("stopped", "Paused");
+      setStatus("stopped", ui("Paused"));
     } else if (activeStreams.size > 0 || serverRunningSessions.size > 0) {
       const n = new Set([...activeStreams.keys(), ...serverRunningSessions]).size;
-      setStatus("", n === 1 ? "Ready · 1 running" : `Ready · ${n} running`);
+      setStatus("", n === 1 ? ui("Ready · 1 running") : ui("Ready · {0} running", n));
     } else {
-      setStatus("", "Ready");
+      setStatus("", ui("Ready"));
     }
     updateContextIndicator();
   }
@@ -2946,7 +3567,7 @@
         const safe = escapeHTML(url);
         html += `<a href="${safe}" target="_blank" rel="noopener noreferrer">${safe}</a>`;
         if (miniappURL(url)) {
-          html += `<button type="button" class="open-canvas-btn" data-canvas-url="${safe}">${icon("canvas")}Open in canvas</button>`;
+          html += `<button type="button" class="open-canvas-btn" data-canvas-url="${safe}">${icon("canvas")}${ui("Open in canvas")}</button>`;
         }
         html += escapeHTML(raw.slice(url.length));
       }
@@ -3027,7 +3648,7 @@
       html += `<div class="code-block-wrap">
         <div class="code-block-head">
           ${icon("code")}<span>${escapeHTML(lang || "text")}</span>
-          <button type="button" class="copy-btn code-copy">${icon("copy")}Copy</button>
+          <button type="button" class="copy-btn code-copy">${icon("copy")}${ui("Copy")}</button>
         </div>
         <pre><code>${escapeHTML(code.replace(/\n$/, ""))}</code></pre>
       </div>`;
@@ -3038,15 +3659,15 @@
 
   function projectDisplayName(projId) {
     const found = projectsList.find(p => p.id === projId);
-    if (found) return found.is_workspace ? "Workspace" : found.name;
-    return projId && projId !== "workspace" ? projId : "Workspace";
+    if (found) return found.is_workspace ? ui("Workspace") : found.name;
+    return projId && projId !== "workspace" ? projId : ui("Workspace");
   }
 
   function updateProjectHeaderPill() {
     const found = projectsList.find(p => p.id === activeProjectId);
-    const label = found ? (found.is_workspace ? "Workspace" : found.name) : projectDisplayName(activeProjectId);
+    const label = found ? (found.is_workspace ? ui("Workspace") : found.name) : projectDisplayName(activeProjectId);
     elActiveProjectPill.textContent = label;
-    elActiveProjectPill.title = found && found.path ? `${found.name} (${found.path})` : label;
+    elActiveProjectPill.title = found && found.path ? `${label} (${found.path})` : label;
   }
 
   function renderEmptyState() {
@@ -3065,11 +3686,11 @@
           </g>
           <use href="#i-diablet" x="133" y="23" width="54" height="54"/>
         </svg>
-        <h2>New session in ${escapeHTML(projName)}</h2>
-        <p>Run commands with <code>bash</code> in this project, isolated from API keys and <code>/config/models.json</code>.</p>
+        <h2>${ui("New session in")} ${escapeHTML(projName)}</h2>
+        <p>${ui("Run commands with")} <code>bash</code> ${ui("in this project, isolated from API keys and")} <code>/config/models.json</code>.</p>
         <div class="empty-hints">
-          <span><kbd>${icon("plus")}</kbd>Upload file</span>
-          <span><kbd>Ctrl+V</kbd>Paste screenshot</span>
+          <span><kbd>${icon("plus")}</kbd>${ui("Upload file")}</span>
+          <span><kbd>Ctrl+V</kbd>${ui("Paste screenshot")}</span>
         </div>
       </div>
     `;
@@ -3089,13 +3710,15 @@
     headRow.className = "msg-head-row";
     const role = document.createElement("div");
     role.className = "msg-role";
-    role.textContent = "User";
+    liveLabel(role, () => { role.textContent = ui("User"); });
 
     const btnRewrite = document.createElement("button");
     btnRewrite.type = "button";
     btnRewrite.className = "copy-btn fork-btn";
-    withIcon(btnRewrite, "fork", "Rewrite in fork");
-    btnRewrite.title = "Clone session right before this message to edit and resend without touching the original thread";
+    liveLabel(btnRewrite, () => {
+      withIcon(btnRewrite, "fork", ui("Rewrite in fork"));
+      btnRewrite.title = ui("Clone session right before this message to edit and resend without touching the original thread");
+    });
 
     let currentIdx = (typeof jsonlIndex === "number") ? jsonlIndex : -1;
     btnRewrite.hidden = currentIdx < 0;
@@ -3142,7 +3765,7 @@
     const sum = document.createElement("summary");
     const left = document.createElement("span");
     left.className = "compact-summary-left";
-    withIcon(left, "compact", " Compacted session");
+    liveLabel(left, () => { withIcon(left, "compact", ui(" Compacted session")); });
 
     const metaWrap = document.createElement("span");
     metaWrap.className = "compact-summary-meta";
@@ -3150,7 +3773,7 @@
     if (c.original_messages) {
       const bMsgs = document.createElement("span");
       bMsgs.className = "badge";
-      bMsgs.textContent = `${c.original_messages} msgs`;
+      liveLabel(bMsgs, () => { bMsgs.textContent = ui("{0} msgs", c.original_messages); });
       metaWrap.appendChild(bMsgs);
     }
     if (c.tokens_before || c.tokens_after) {
@@ -3162,16 +3785,16 @@
     if (c.focus) {
       const bFocus = document.createElement("span");
       bFocus.className = "badge";
-      bFocus.textContent = `focus: ${c.focus.length > 32 ? c.focus.slice(0, 31) + "…" : c.focus}`;
+      liveLabel(bFocus, () => { bFocus.textContent = ui("focus: {0}", c.focus.length > 32 ? c.focus.slice(0, 31) + "…" : c.focus); });
       bFocus.title = c.focus;
       metaWrap.appendChild(bFocus);
     }
     if (c.backup_file) {
-      sum.title = `Full backup saved at .diablet/sessions/archive/${c.backup_file}`;
+      liveLabel(sum, () => { sum.title = ui("Full backup saved at .diablet/sessions/archive/{0}", c.backup_file); });
     }
 
     const hint = document.createElement("span");
-    hint.innerHTML = "View summary " + icon("down");
+    liveLabel(hint, () => { hint.innerHTML = ui("View summary ") + icon("down"); });
     metaWrap.appendChild(hint);
 
     sum.appendChild(left);
@@ -3191,7 +3814,7 @@
   function openImageLightbox(url, caption) {
     if (!url) return;
     elLightboxImg.src = url;
-    elLightboxImg.alt = caption || "Image";
+    elLightboxImg.alt = caption || ui("Image");
     elLightboxTitle.textContent = caption || url;
     elLightboxTitle.title = caption || url;
     elLightboxOpenRaw.href = url;
@@ -3222,23 +3845,27 @@
     const btnForkTurn = document.createElement("button");
     btnForkTurn.type = "button";
     btnForkTurn.className = "copy-btn fork-btn";
-    withIcon(btnForkTurn, "fork", "Fork");
-    btnForkTurn.title = "Fork session from this reply into an independent thread";
+    liveLabel(btnForkTurn, () => {
+      withIcon(btnForkTurn, "fork", ui("Fork"));
+      btnForkTurn.title = ui("Fork session from this reply into an independent thread");
+    });
     btnForkTurn.hidden = true;
 
     const btnCopyReply = document.createElement("button");
     btnCopyReply.type = "button";
     btnCopyReply.className = "copy-btn reply-copy";
-    withIcon(btnCopyReply, "copy", "Copy");
-    btnCopyReply.title = "Copy reply";
+    liveLabel(btnCopyReply, () => {
+      withIcon(btnCopyReply, "copy", ui("Copy"));
+      btnCopyReply.title = ui("Copy reply");
+    });
     btnCopyReply.hidden = true;
 
     const btnWorktree = btnForkTurn.cloneNode(false);
     withIcon(btnWorktree, "folder", "Worktree");
-    btnWorktree.title = "Fork into a new directory from HEAD";
+    liveLabel(btnWorktree, () => { btnWorktree.title = ui("Fork into a new directory from HEAD"); });
     btnWorktree.onclick = () => {
       if (turnJsonlIndex < 0 || !activeSessionId || isSessionRunning(activeSessionId) || isCompacting) return;
-      const name = prompt("Name of the new folder in /projects. The fork starts at the current commit (detached HEAD). Uncommitted changes remain in the original.", activeProjectId + "-fork");
+      const name = prompt(ui("Name of the new folder in /projects. The fork starts at the current commit (detached HEAD). Uncommitted changes remain in the original."), activeProjectId + "-fork");
       if (name?.trim()) forkActiveSession(turnJsonlIndex, {worktree:name.trim()});
     };
     actions.appendChild(btnForkTurn);
@@ -3278,7 +3905,10 @@
     footer.hidden = true;
     const btnBottomCopy = btnCopyReply.cloneNode(true);
     btnBottomCopy.className = "copy-btn reply-copy-bottom";
-    btnBottomCopy.title = "Copy full reply";
+    liveLabel(btnBottomCopy, () => {
+      withIcon(btnBottomCopy, "copy", ui("Copy"));
+      btnBottomCopy.title = ui("Copy full reply");
+    });
     btnBottomCopy.hidden = false;
     footer.appendChild(btnBottomCopy);
     wrap.appendChild(footer);
@@ -3300,7 +3930,7 @@
           rec.linesBadge.className = "badge";
           rec.badges.insertBefore(rec.linesBadge, rec.stateBadge);
         }
-        rec.linesBadge.textContent = lines + " lines";
+        liveLabel(rec.linesBadge, () => { rec.linesBadge.textContent = lines + ui(" lines"); });
       }
     }
 
@@ -3326,7 +3956,7 @@
         const btn = document.createElement("button");
         btn.type = "button";
         btn.className = "tool-media-btn";
-        btn.title = rawLabel + " (click to enlarge)";
+        liveLabel(btn, () => { btn.title = rawLabel + ui(" (click to enlarge)"); });
 
         const thumb = document.createElement("img");
         thumb.src = img.url;
@@ -3352,7 +3982,7 @@
         rec.imgBadge.className = "badge ok";
         rec.badges.insertBefore(rec.imgBadge, rec.stateBadge);
       }
-      rec.imgBadge.textContent = count === 1 ? "1 img" : `${count} imgs`;
+      liveLabel(rec.imgBadge, () => { rec.imgBadge.textContent = count === 1 ? ui("1 img") : ui("{0} imgs", count); });
     }
 
     return {
@@ -3372,7 +4002,7 @@
           const det = document.createElement("details");
           det.className = "thinking-box";
           const sum = document.createElement("summary");
-          disclosure(sum, "Reasoning");
+          liveLabel(sum, () => { disclosure(sum, ui("Reasoning")); });
           thinkingPre = document.createElement("pre");
           det.appendChild(sum);
           det.appendChild(thinkingPre);
@@ -3425,11 +4055,11 @@
 
         const timeoutBadge = document.createElement("span");
         timeoutBadge.className = "badge";
-        timeoutBadge.textContent = "timeout " + timeoutSec + "s";
+        liveLabel(timeoutBadge, () => { timeoutBadge.textContent = ui("timeout ") + timeoutSec + "s"; });
 
         const stateBadge = document.createElement("span");
         stateBadge.className = "badge run";
-        withIcon(stateBadge, "loader", "Running…");
+        liveLabel(stateBadge, () => { withIcon(stateBadge, "loader", ui("Running…")); });
 
         badges.appendChild(timeoutBadge);
         badges.appendChild(stateBadge);
@@ -3462,17 +4092,16 @@
       finishTool(id, info) {
         const rec = toolCards.get(id);
         if (!rec) return;
-        if (!rec.hasOutput) {
-          rec.pre.textContent = "(no output)";
+        if (!rec.hasOutput && !info.preview) {
+          liveLabel(rec.pre, () => { rec.pre.textContent = ui("(no output)"); });
         }
+        const duration = " · " + formatDuration(info.duration_ms || 0);
         if (info.killed) {
-          toolState(rec, "err", "SIGKILL · " + formatDuration(info.duration_ms || 0));
+          toolState(rec, "err", "SIGKILL", duration);
         } else if (info.timed_out) {
-          toolState(rec, "err", "TIMEOUT · " + formatDuration(info.duration_ms || 0));
-        } else if (info.exit_code === 0) {
-          toolState(rec, "ok", "exit 0 · " + formatDuration(info.duration_ms || 0));
+          toolState(rec, "err", "TIMEOUT", duration);
         } else {
-          toolState(rec, "err", "exit " + info.exit_code + " · " + formatDuration(info.duration_ms || 0));
+          toolState(rec, info.exit_code === 0 ? "ok" : "err", "exit ", info.exit_code + duration);
         }
         if (info.preview) {
           rec.pre.textContent = info.preview;
@@ -3484,20 +4113,22 @@
       },
       applyHistoryTool(rec, outText, images) {
         rec.hasOutput = outText.length > 0;
-        rec.pre.textContent = outText || "(no output)";
+        if (outText) rec.pre.textContent = outText;
+        else liveLabel(rec.pre, () => { rec.pre.textContent = ui("(no output)"); });
         const durMatch = outText.match(/duration=(\d+)ms/);
         const durSuffix = durMatch ? " · " + formatDuration(Number(durMatch[1])) : "";
         if (outText.startsWith("[Server restarted. Result unknown.")) {
           toolState(rec, "err", "Unconfirmed");
         } else if (outText.includes("KILLED_BY_STOP")) {
-          toolState(rec, "err", "SIGKILL" + durSuffix);
+          toolState(rec, "err", "SIGKILL", durSuffix);
         } else if (outText.includes("TIMED_OUT")) {
-          toolState(rec, "err", "TIMEOUT" + durSuffix);
+          toolState(rec, "err", "TIMEOUT", durSuffix);
         } else if (outText.includes("exit_code=0")) {
-          toolState(rec, "ok", "exit 0" + durSuffix);
+          toolState(rec, "ok", "exit ", "0" + durSuffix);
         } else {
           const codeMatch = outText.match(/exit_code=(-?\d+)/);
-          toolState(rec, codeMatch ? "err" : "", (codeMatch ? "exit " + codeMatch[1] : "done") + durSuffix);
+          if (codeMatch) toolState(rec, "err", "exit ", codeMatch[1] + durSuffix);
+          else toolState(rec, "", "done", durSuffix);
         }
         applyAutoCollapse(rec, rec.pre.textContent);
         renderToolImages(rec, images);
@@ -3505,7 +4136,7 @@
       showStopped(reason) {
         const div = document.createElement("div");
         div.className = "banner-stopped";
-        div.textContent = "Execution stopped: " + (reason || "STOP");
+        liveLabel(div, () => { div.textContent = ui("Execution stopped: ") + (reason && reason !== "STOP" ? reason : ui("STOP")); });
         blocks.appendChild(div);
         scrollIfAttached(true);
       },
@@ -3513,36 +4144,38 @@
         const div = document.createElement("div");
         div.className = "banner-stopped";
         div.setAttribute("role", "status");
-        div.textContent = message;
+        liveLabel(div, () => { div.textContent = noticeText(message); });
         blocks.appendChild(div);
         scrollIfAttached(false);
       },
       showError(message) {
         const div = document.createElement("div");
         div.className = "banner-error";
-        div.textContent = "Error: " + message;
+        liveLabel(div, () => { div.textContent = "Error: " + noticeText(message); });
         blocks.appendChild(div);
         scrollIfAttached(false);
       },
       setFooter(meta) {
         if (!meta) return;
         footer.hidden = false;
-        const approxPrefix = meta.estimated_tokens ? "~" : "";
-        const tokensStr = `${approxPrefix}${formatNumber(meta.total_tokens)} tok (${formatNumber(meta.prompt_tokens)} in / ${formatNumber(meta.completion_tokens)} out)`;
-        const costStr = formatCost(meta.cost_usd);
-        const cache = meta.cache_input_tokens ? "Cache " + cacheUsage(meta) : "";
-        const durStr = formatDuration(meta.duration_ms || 0);
-        const bashStr = meta.bash_calls > 0 ? ` · ${meta.bash_calls} bash` : "";
-        const steps = meta.steps ? " · " + meta.steps + (meta.steps === 1 ? " step" : " steps") : "";
-        const stoppedHtml = meta.stopped ? `<span class="sf-stopped">STOPPED</span>` : "";
-        footer.innerHTML = `
-          ${stoppedHtml}
-          <span>${escapeHTML(tokensStr)}</span>
-          ${cache ? "<span>" + escapeHTML(cache) + "</span>" : ""}
-          <span>${escapeHTML(costStr)}</span>
-          <span>${escapeHTML(durStr)}${escapeHTML(steps)}${escapeHTML(bashStr)}</span>
-        `;
-        if (!btnCopyReply.hidden) footer.appendChild(btnBottomCopy);
+        liveLabel(footer, () => {
+          const approxPrefix = meta.estimated_tokens ? "~" : "";
+          const tokensStr = ui("{0}{1} tok ({2} in / {3} out)", approxPrefix, formatNumber(meta.total_tokens), formatNumber(meta.prompt_tokens), formatNumber(meta.completion_tokens));
+          const costStr = formatCost(meta.cost_usd);
+          const cache = meta.cache_input_tokens ? ui("Cache ") + cacheUsage(meta) : "";
+          const durStr = formatDuration(meta.duration_ms || 0);
+          const bashStr = meta.bash_calls > 0 ? ` · ${meta.bash_calls} bash` : "";
+          const steps = meta.steps ? " · " + meta.steps + (meta.steps === 1 ? ui(" step") : ui(" steps")) : "";
+          const stoppedHtml = meta.stopped ? `<span class="sf-stopped">${ui("STOPPED")}</span>` : "";
+          footer.innerHTML = `
+            ${stoppedHtml}
+            <span>${escapeHTML(tokensStr)}</span>
+            ${cache ? "<span>" + escapeHTML(cache) + "</span>" : ""}
+            <span>${escapeHTML(costStr)}</span>
+            <span>${escapeHTML(durStr)}${escapeHTML(steps)}${escapeHTML(bashStr)}</span>
+          `;
+          if (!btnCopyReply.hidden) footer.appendChild(btnBottomCopy);
+        });
         scrollIfAttached(false);
       }
     };
@@ -3576,14 +4209,14 @@
     for (const p of projectsList) {
       const opt = document.createElement("option");
       opt.value = p.id;
-      opt.textContent = p.name;
+      opt.textContent = projectDisplayName(p.id);
       if (p.id === activeProjectId) opt.selected = true;
       elProjectSelect.appendChild(opt);
     }
     elBtnNewProject.disabled = !projectsDirEnabled;
     elBtnNewProject.title = projectsDirEnabled
-      ? "Create a new project folder in PROJECTS_DIR"
-      : "Configure PROJECTS_DIR to create additional projects";
+      ? ui("Create a new project folder in PROJECTS_DIR")
+      : ui("Configure PROJECTS_DIR to create additional projects");
     updateProjectHeaderPill();
   }
 
@@ -3637,7 +4270,7 @@
       });
       const data = await resp.json();
       if (!resp.ok) {
-        throw new Error(data.error || "Failed to create project");
+        throw new Error(noticeText(data.error) || ui("Failed to create project"));
       }
       if (Array.isArray(data.projects)) {
         projectsList = data.projects;
@@ -3665,15 +4298,19 @@
     const ts = Date.parse(iso);
     if (Number.isNaN(ts)) return "";
     const sec = Math.max(0, Math.floor((Date.now() - ts) / 1000));
-    if (sec < 60) return "now";
+    if (sec < 60) return ui("now");
     const min = Math.floor(sec / 60);
     if (min < 60) return `${min}m`;
     const hr = Math.floor(min / 60);
     if (hr < 24) return `${hr}h`;
     const days = Math.floor(hr / 24);
-    if (days === 1) return "yesterday";
+    if (days === 1) return ui("yesterday");
     if (days < 30) return `${days}d`;
-    return `${Math.floor(days / 30)}mo`;
+    return ui("{0}mo", Math.floor(days / 30));
+  }
+
+  function sessionTitle(title, fallback) {
+    return title === "New session" ? ui("New session") : (title || fallback);
   }
 
   function buildSessionItemNode(s) {
@@ -3697,22 +4334,23 @@
     if (runningThis) {
       const runDot = document.createElement("span");
       runDot.className = "session-running-dot";
-      runDot.title = "Session running";
+      runDot.title = ui("Session running");
       title.appendChild(runDot);
     }
     const titleText = document.createElement("span");
+    const displayTitle = sessionTitle(s.title, ui("New session"));
     titleText.className = "session-item-title-text";
     if (s.forked_from) {
       const mark = document.createElement("span");
       mark.className = "session-fork-mark";
       withIcon(mark, "fork");
-      mark.title = `Forked from ${s.forked_from}`;
+      mark.title = ui("Forked from {0}", s.forked_from);
       titleText.appendChild(mark);
-      titleText.appendChild(document.createTextNode(s.title || "New session"));
-      title.title = `${s.title || "New session"} (fork of ${s.forked_from})`;
+      titleText.appendChild(document.createTextNode(displayTitle));
+      title.title = ui("{0} (fork of {1})", displayTitle, s.forked_from);
     } else {
-      titleText.textContent = s.title || "New session";
-      title.title = s.title || "New session";
+      titleText.textContent = displayTitle;
+      title.title = displayTitle;
     }
     title.appendChild(titleText);
 
@@ -3722,7 +4360,7 @@
     if (unread(s.id)) {
       const badge = document.createElement("span");
       badge.className = "session-unread";
-      badge.textContent = "Unread";
+      badge.textContent = ui("Unread");
       meta.appendChild(badge);
     }
     if (age) {
@@ -3733,13 +4371,13 @@
     if (s.pause && !runningThis) {
       const label = document.createElement("span");
       label.className = "sf-stopped";
-      label.textContent = "Paused";
+      label.textContent = ui("Paused");
       meta.appendChild(label);
     }
     if (qLen > 0) {
       const qBadge = document.createElement("span");
       qBadge.className = "session-queue-badge";
-      qBadge.textContent = pausedQueues.has(s.id) ? `Queue ${qLen} (paused)` : `Queue ${qLen}`;
+      qBadge.textContent = pausedQueues.has(s.id) ? ui("Queue {0} (paused)", qLen) : ui("Queue {0}", qLen);
       meta.appendChild(qBadge);
     }
 
@@ -3753,10 +4391,10 @@
     btnRename.type = "button";
     btnRename.className = "session-act-btn";
     withIcon(btnRename, "edit");
-    btnRename.title = "Rename session";
+    btnRename.title = ui("Rename session");
     btnRename.addEventListener("click", async (e) => {
       e.stopPropagation();
-      const nextTitle = prompt("New session title:", s.title || "");
+      const nextTitle = prompt(ui("New session title:"), s.title || "");
       if (nextTitle === null) return;
       const clean = nextTitle.trim();
       if (!clean) return;
@@ -3774,7 +4412,7 @@
           }
         }
       } catch (err) {
-        alert("Failed to rename session: " + err.message);
+        alert(ui("Failed to rename session: ") + err.message);
       }
     });
 
@@ -3782,15 +4420,15 @@
     btnDel.type = "button";
     btnDel.className = "session-act-btn del";
     withIcon(btnDel, "trash");
-    btnDel.title = "Delete session";
+    btnDel.title = ui("Delete session");
     btnDel.addEventListener("click", async (e) => {
       e.stopPropagation();
       if (isSessionRunning(s.id)) return;
-      if (!confirm(`Delete session "${s.title || s.id}"?`)) return;
+      if (!confirm(ui("Delete session \"{0}\"?", displayTitle))) return;
       try {
         const resp = await fetch("/api/sessions/" + encodeURIComponent(s.id), { method: "DELETE" });
         const data = await resp.json();
-        if (!resp.ok) throw new Error(data.error || "Failed to delete session");
+        if (!resp.ok) throw new Error(noticeText(data.error) || ui("Failed to delete session"));
         sessionsList = Array.isArray(data.sessions) ? data.sessions : [];
         drafts.delete(s.id);
         storeDraft(s.id);
@@ -3816,7 +4454,7 @@
           renderQueueBar();
         }
       } catch (err) {
-        alert("Failed to delete session: " + err.message);
+        alert(ui("Failed to delete session: ") + err.message);
       }
     });
 
@@ -3870,7 +4508,7 @@
     });
 
     if (activeGroups.length === 0 && emptyProjects.length === 0) {
-      elSessionsList.innerHTML = `<div class="sessions-empty">No sessions yet.<br>Click <b>New session</b> or send a message.</div>`;
+      elSessionsList.innerHTML = `<div class="sessions-empty">${ui("No sessions yet.")}<br>${ui("Click")} <b>${ui("New session")}</b> ${ui("or send a message.")}</div>`;
       return;
     }
 
@@ -3893,7 +4531,7 @@
 
       const avatar = document.createElement("span");
       avatar.className = "proj-avatar";
-      avatar.textContent = projectInitials(g.proj.is_workspace ? "Workspace" : g.proj.name);
+      avatar.textContent = projectInitials(g.proj.is_workspace ? ui("Workspace") : g.proj.name);
 
       const info = document.createElement("div");
       info.className = "proj-head-info";
@@ -3902,14 +4540,14 @@
       topRow.className = "proj-head-top";
       const nameEl = document.createElement("span");
       nameEl.className = "proj-name";
-      nameEl.textContent = g.proj.is_workspace ? "Workspace" : g.proj.name;
+      nameEl.textContent = g.proj.is_workspace ? ui("Workspace") : g.proj.name;
       nameEl.title = g.proj.path || g.proj.name;
       topRow.appendChild(nameEl);
 
       if (g.runningCount > 0) {
         const pill = document.createElement("span");
         pill.className = "proj-run-pill";
-        pill.title = g.runningCount === 1 ? "1 session running" : `${g.runningCount} sessions running`;
+        pill.title = g.runningCount === 1 ? ui("1 session running") : ui("{0} sessions running", g.runningCount);
         const dot = document.createElement("span");
         dot.className = "session-running-dot";
         pill.appendChild(dot);
@@ -3923,7 +4561,7 @@
         const br = document.createElement("span");
         br.className = "proj-branch";
         withIcon(br, "branch", g.proj.git_branch);
-        br.title = "Git branch: " + g.proj.git_branch;
+        br.title = ui("Git branch: ") + g.proj.git_branch;
         subRow.appendChild(br);
       }
       const age = formatRelativeAge(g.latestISO);
@@ -3935,7 +4573,7 @@
       } else if (g.sessions.length === 0) {
         const emptyEl = document.createElement("span");
         emptyEl.className = "proj-age";
-        emptyEl.textContent = "no chats";
+        emptyEl.textContent = ui("no chats");
         subRow.appendChild(emptyEl);
       }
 
@@ -3946,7 +4584,7 @@
       addBtn.type = "button";
       addBtn.className = "proj-add-btn";
       withIcon(addBtn, "plus");
-      addBtn.title = `New session in ${g.proj.is_workspace ? "Workspace" : g.proj.name}`;
+      addBtn.title = ui("New session in {0}", g.proj.is_workspace ? ui("Workspace") : g.proj.name);
       addBtn.addEventListener("click", (e) => {
         e.preventDefault();
         e.stopPropagation();
@@ -3988,7 +4626,7 @@
       });
 
       const sum = document.createElement("summary");
-      disclosure(sum, `Other projects (${emptyProjects.length})`);
+      disclosure(sum, ui("Other projects ({0})", emptyProjects.length));
       more.appendChild(sum);
 
       const box = document.createElement("div");
@@ -3997,7 +4635,7 @@
         const row = document.createElement("button");
         row.type = "button";
         row.className = "proj-empty-row";
-        row.title = `Open new session in ${p.name}`;
+        row.title = ui("Open new session in {0}", p.name);
         row.addEventListener("click", () => {
           collapsedProjects.delete(p.id);
           saveCollapsedProjects();
@@ -4007,13 +4645,13 @@
 
         const av = document.createElement("span");
         av.className = "proj-avatar";
-        av.textContent = projectInitials(p.is_workspace ? "Workspace" : p.name);
+        av.textContent = projectInitials(p.is_workspace ? ui("Workspace") : p.name);
 
         const info = document.createElement("div");
         info.className = "proj-head-info";
         const nm = document.createElement("span");
         nm.className = "proj-name";
-        nm.textContent = p.is_workspace ? "Workspace" : p.name;
+        nm.textContent = p.is_workspace ? ui("Workspace") : p.name;
         info.appendChild(nm);
         if (p.git_branch) {
           const sub = document.createElement("div");
@@ -4116,7 +4754,10 @@
       }
       for (const note of notices.get(msgIdx) || []) {
         if (activeTurn) activeTurn.showWarning(note);
-        else resourceNode(elMessages, "div", note, "memory-event");
+        else {
+          const banner = resourceNode(elMessages, "div", null, "memory-event");
+          liveLabel(banner, () => { banner.textContent = noticeText(note); });
+        }
       }
     }
     scrollToBottom(true);
@@ -4192,9 +4833,9 @@
     searchPreviewItem = item;
     elSearchResults.hidden = true;
     elSearchArchivePreview.hidden = false;
-    const roleLabel = item.role || "bash";
+    const roleLabel = ui(item.role || "bash");
     const archLabel = item.archive_file ? ` (${item.archive_file})` : "";
-    elSearchArchiveTitle.textContent = `${item.session_title || item.session_id} · ${roleLabel} #${item.jsonl_index}${archLabel}`;
+    elSearchArchiveTitle.textContent = `${sessionTitle(item.session_title, item.session_id)} · ${roleLabel} #${item.jsonl_index}${archLabel}`;
     elSearchArchiveTitle.title = elSearchArchiveTitle.textContent;
     elSearchArchiveContent.innerHTML = highlightSearchText(item.full_text || item.snippet || "", searchLastQuery);
     elBtnSearchArchiveOpen.hidden = !item.session_exists;
@@ -4205,14 +4846,14 @@
     if (!searchResultsData || searchResultsData.length === 0) {
       const q = elSearchInput.value.trim();
       elSearchResults.innerHTML = q.length < 2
-        ? `<div class="search-empty">Type at least 2 characters to search across sessions and compacted archives.</div>`
-        : `<div class="search-empty">No matches for <b>${escapeHTML(q)}</b>.</div>`;
-      if (q.length < 2) withIcon(elSearchCount, "arrows", "Navigate · Enter to open");
-      else elSearchCount.textContent = "0 results";
+        ? `<div class="search-empty">${ui("Type at least 2 characters to search across sessions and compacted archives.")}</div>`
+        : `<div class="search-empty">${ui("No matches for")} <b>${escapeHTML(q)}</b>.</div>`;
+      if (q.length < 2) withIcon(elSearchCount, "arrows", ui("Navigate · Enter to open"));
+      else elSearchCount.textContent = ui("0 results");
       return;
     }
 
-    withIcon(elSearchCount, "arrows", `${searchResultsData.length} result${searchResultsData.length === 1 ? "" : "s"} · Enter to open`);
+    withIcon(elSearchCount, "arrows", ui("{0} result{1} · Enter to open", searchResultsData.length, searchResultsData.length === 1 ? "" : "s"));
     searchResultsData.forEach((item, idx) => {
       const btn = document.createElement("button");
       btn.type = "button";
@@ -4224,7 +4865,7 @@
 
       const titleSpan = document.createElement("span");
       titleSpan.className = "search-item-title";
-      titleSpan.textContent = item.session_title || item.session_id;
+      titleSpan.textContent = sessionTitle(item.session_title, item.session_id);
       meta.appendChild(titleSpan);
 
       if (item.project_id) {
@@ -4236,13 +4877,13 @@
 
       const roleBadge = document.createElement("span");
       roleBadge.className = "badge" + (item.role === "bash" ? " ok" : "");
-      roleBadge.textContent = item.title_match ? "title" : (item.role || "msg");
+      roleBadge.textContent = item.title_match ? ui("title") : ui(item.role || "msg");
       meta.appendChild(roleBadge);
 
       if (item.archived) {
         const archBadge = document.createElement("span");
         archBadge.className = "badge run";
-        archBadge.textContent = "archived";
+        archBadge.textContent = ui("archived");
         meta.appendChild(archBadge);
       }
 
@@ -4305,7 +4946,7 @@
     }
 
     searchAbortController = new AbortController();
-    elSearchCount.textContent = "Searching...";
+    elSearchCount.textContent = ui("Searching...");
     const params = new URLSearchParams({ q });
     if (elSearchOnlyProject.checked && activeProjectId) {
       params.set("project", activeProjectId);
@@ -4323,7 +4964,7 @@
       renderSearchResults();
     } catch (err) {
       if (err && err.name === "AbortError") return;
-      elSearchCount.textContent = "Search error";
+      elSearchCount.textContent = ui("Search error");
       elSearchResults.innerHTML = `<div class="search-empty">Error: ${escapeHTML(err ? err.message : String(err))}</div>`;
     }
   }
@@ -4408,7 +5049,7 @@
   async function forkActiveSession(upToIndex, opts = {}) {
     if (isSessionRunning(activeSessionId) || isCompacting || !activeSessionId) return;
     const seq = ++navigation;
-    setStatus("busy", "Forking session...");
+    setStatus("busy", ui("Forking session..."));
     try {
       const resp = await fetch("/api/sessions/" + encodeURIComponent(activeSessionId) + "/fork", {
         method: "POST",
@@ -4418,7 +5059,7 @@
       const data = await resp.json();
       if (seq !== navigation) return;
       if (!resp.ok) {
-        throw new Error(data.error || ("HTTP " + resp.status));
+        throw new Error(noticeText(data.error) || ("HTTP " + resp.status));
       }
       if (opts.worktree) {
         await loadProjects();
@@ -4441,7 +5082,7 @@
       }
       elPrompt.focus();
     } catch (err) {
-      alert("Could not fork session: " + (err ? err.message : String(err)));
+      alert(ui("Could not fork session: ") + (err ? err.message : String(err)));
     } finally {
       syncActiveSessionUI();
     }
@@ -4532,7 +5173,7 @@
       });
       const data = await resp.json();
       if (seq !== navigation) return;
-      if (!resp.ok) throw new Error(data.error || "Failed to create session");
+      if (!resp.ok) throw new Error(noticeText(data.error) || ui("Failed to create session"));
       if (Array.isArray(data.sessions)) {
         sessionsList = data.sessions;
       }
@@ -4548,7 +5189,7 @@
       elPrompt.focus();
       return data.session?.id;
     } catch (err) {
-      alert("Could not create session: " + err.message);
+      alert(ui("Could not create session: ") + err.message);
     }
   }
 
@@ -4656,7 +5297,7 @@
     elMfDiscoveredSelect.hidden = true;
     lastProbedModels = [];
     elMfApiKey.value = "";
-    elMfApiKey.placeholder = "Leave empty for local servers";
+    elMfApiKey.placeholder = ui("Leave empty for local servers");
     elMfInCost.value = "";
     elMfOutCost.value = "";
     elMfContextWindow.value = "";
@@ -4664,7 +5305,7 @@
     elMfVision.checked = true;
     elMfSelect.checked = true;
     elMfError.textContent = "";
-    elModelFormTitle.textContent = "Add provider / model";
+    elModelFormTitle.textContent = ui("Add provider / model");
     elBtnMfCancelEdit.hidden = true;
   }
 
@@ -4677,7 +5318,7 @@
     }
     const placeholder = document.createElement("option");
     placeholder.value = "";
-    placeholder.textContent = `Choose from ${lastProbedModels.length} detected models...`;
+    placeholder.textContent = ui("Choose from {0} detected models...", lastProbedModels.length);
     elMfDiscoveredSelect.appendChild(placeholder);
     for (const dm of lastProbedModels) {
       const opt = document.createElement("option");
@@ -4699,8 +5340,8 @@
     populateDiscoveredPicker(m.available_models || []);
     elMfApiKey.value = "";
     elMfApiKey.placeholder = m.has_api_key
-      ? "Kept only if the origin stays the same"
-      : "No key stored (optional)";
+      ? ui("Kept only if the origin stays the same")
+      : ui("No key stored (optional)");
     elMfInCost.value = (m.input_cost_per_1m !== undefined && m.input_cost_per_1m !== null) ? String(m.input_cost_per_1m) : "";
     elMfOutCost.value = (m.output_cost_per_1m !== undefined && m.output_cost_per_1m !== null) ? String(m.output_cost_per_1m) : "";
     elMfContextWindow.value = m.context_window ? String(m.context_window) : "";
@@ -4708,7 +5349,7 @@
     elMfVision.checked = (m.vision !== false);
     elMfSelect.checked = (m.id === modelsInventory.active_id);
     elMfError.textContent = "";
-    elModelFormTitle.textContent = "Edit provider: " + (m.name || m.id);
+    elModelFormTitle.textContent = ui("Edit provider: ") + (m.name || m.id);
     elBtnMfCancelEdit.hidden = false;
     elMfName.focus();
   }
@@ -4766,13 +5407,13 @@
     elBtnFavModel.classList.toggle("starred", activeIsFav);
     elBtnFavModel.setAttribute("aria-pressed", String(activeIsFav));
     elBtnFavModel.title = activeIsFav
-      ? "Remove active model from Favorites"
-      : "Pin active model to Favorites";
+      ? ui("Remove active model from Favorites")
+      : ui("Pin active model to Favorites");
     elBtnFavModel.disabled = !activeProvider;
 
     elModelSelect.innerHTML = "";
     if (!activeProvider) {
-      const placeholder = new Option("Select a provider", "", true, true);
+      const placeholder = new Option(ui("Select a provider"), "", true, true);
       placeholder.disabled = true;
       elModelSelect.add(placeholder);
       elModelSelect.title = placeholder.text;
@@ -4795,7 +5436,7 @@
     }
     if (validFavEntries.length > 0) {
       const ogFav = document.createElement("optgroup");
-      ogFav.label = "Favorites";
+      ogFav.label = ui("Favorites");
       for (const item of validFavEntries) {
         const opt = document.createElement("option");
         opt.value = "fav::" + item.prov.id + "::" + item.modelId;
@@ -4817,7 +5458,7 @@
         const opt = document.createElement("option");
         opt.value = "prov::" + m.id + "::" + dm.id;
         const k = makeModelKey(m.id, dm.id);
-        const favorite = favSet.has(k) ? " · Favorite" : "";
+        const favorite = favSet.has(k) ? ui(" · Favorite") : "";
         opt.textContent = `${dm.id} (${formatCompactTokens(dm.context_window)})${favorite}`;
         if (m.id === activeId && dm.id === activeProvider.model && !activeIsFav) {
           opt.selected = true;
@@ -4852,16 +5493,16 @@
       if (m.id === activeId) {
         const b = document.createElement("span");
         b.className = "badge ok";
-        b.textContent = "active";
+        b.textContent = ui("active");
         title.appendChild(b);
       }
       const keyBadge = document.createElement("span");
       if (m.auth_mode === "openai_oauth") {
         keyBadge.className = m.oauth_connected ? "badge ok" : "badge run";
-        keyBadge.textContent = m.oauth_connected ? "ChatGPT OAuth" : "OAuth disconnected";
+        keyBadge.textContent = m.oauth_connected ? "ChatGPT OAuth" : ui("OAuth disconnected");
       } else {
         keyBadge.className = "badge";
-        keyBadge.textContent = m.has_api_key ? "API key" : "no key";
+        keyBadge.textContent = m.has_api_key ? ui("API key") : ui("no key");
       }
       title.appendChild(keyBadge);
 
@@ -4876,7 +5517,7 @@
       if (shown.vision === false) {
         const noVisBadge = document.createElement("span");
         noVisBadge.className = "badge run";
-        noVisBadge.textContent = "text only";
+        noVisBadge.textContent = ui("text only");
         title.appendChild(noVisBadge);
       }
 
@@ -4889,7 +5530,7 @@
       if (pList.length > 1) {
         const cntBadge = document.createElement("span");
         cntBadge.className = "badge";
-        cntBadge.textContent = `${pList.length} models`;
+        cntBadge.textContent = ui("{0} models", pList.length);
         title.appendChild(cntBadge);
       }
 
@@ -4917,7 +5558,7 @@
         const btnUse = document.createElement("button");
         btnUse.type = "button";
         btnUse.className = "icon-btn";
-        btnUse.textContent = "Use";
+        btnUse.textContent = ui("Use");
         btnUse.addEventListener("click", () => selectModel(m.id, m.model));
         actions.appendChild(btnUse);
       }
@@ -4925,16 +5566,16 @@
       const btnEdit = document.createElement("button");
       btnEdit.type = "button";
       btnEdit.className = "icon-btn";
-      btnEdit.textContent = "Edit";
+      btnEdit.textContent = ui("Edit");
       btnEdit.addEventListener("click", () => startEditModel(m));
       actions.appendChild(btnEdit);
 
       const btnDel = document.createElement("button");
       btnDel.type = "button";
       btnDel.className = "icon-btn btn-danger";
-      btnDel.textContent = "Delete";
+      btnDel.textContent = ui("Delete");
       btnDel.disabled = models.length <= 1;
-      btnDel.title = models.length <= 1 ? "At least one provider must remain" : "Remove from inventory";
+      btnDel.title = models.length <= 1 ? ui("At least one provider must remain") : ui("Remove from inventory");
       btnDel.addEventListener("click", () => deleteModel(m));
       actions.appendChild(btnDel);
 
@@ -4947,8 +5588,8 @@
         fold.className = "provider-models-fold";
         const sum = document.createElement("summary");
         disclosure(sum, pList.length === 1
-          ? "Available model (1) · pin as favorite"
-          : `Available models (${pList.length}) · select or pin as favorite`);
+          ? ui("Available model (1) · pin as favorite")
+          : ui("Available models ({0}) · select or pin as favorite", pList.length));
         const chips = document.createElement("div");
         chips.className = "provider-models-chips";
 
@@ -4965,14 +5606,14 @@
           starBtn.className = "model-chip-star" + (isFav ? " starred" : "");
           withIcon(starBtn, "star");
           starBtn.setAttribute("aria-pressed", String(isFav));
-          starBtn.title = isFav ? "Remove from Favorites" : "Add to Favorites";
+          starBtn.title = isFav ? ui("Remove from Favorites") : ui("Add to Favorites");
           starBtn.addEventListener("click", () => toggleFavoriteModel(m.id, dm.id));
 
           const pickBtn = document.createElement("button");
           pickBtn.type = "button";
           pickBtn.className = "model-chip-pick";
           pickBtn.textContent = `${dm.id} (${formatCompactTokens(dm.context_window)})`;
-          pickBtn.title = `Use ${dm.id} on ${m.name}`;
+          pickBtn.title = ui("Use {0} on {1}", dm.id, m.name);
           pickBtn.addEventListener("click", () => selectModel(m.id, dm.id));
 
           chip.appendChild(starBtn);
@@ -5030,14 +5671,14 @@
     if (!elThinkingLevelSelect) return;
     const { strict, levels: opts } = allowedThinkingForModel(currentModel());
     const labels = {
-      none: "None", minimal: "Minimal", low: "Low", medium: "Medium",
-      high: "High", xhigh: "XHigh", max: "Max", ultra: "Ultra", persistent: "Persistent"
+      none: ui("None"), minimal: ui("Minimal"), low: ui("Low"), medium: ui("Medium"),
+      high: ui("High"), xhigh: ui("XHigh"), max: ui("Max"), ultra: "Ultra", persistent: ui("Persistent")
     };
     const keep = normalizeThinkingLevel(currentThinkingLevel);
     elThinkingLevelSelect.innerHTML = "";
     const autoOpt = document.createElement("option");
     autoOpt.value = "";
-    autoOpt.textContent = "Thinking: Auto";
+    autoOpt.textContent = ui("Thinking: Auto");
     elThinkingLevelSelect.appendChild(autoOpt);
     const seen = new Set();
     for (const lvl of opts) {
@@ -5046,13 +5687,13 @@
       seen.add(n);
       const opt = document.createElement("option");
       opt.value = n;
-      opt.textContent = "Thinking: " + (labels[n] || n);
+      opt.textContent = ui("Thinking: ") + (labels[n] || n);
       elThinkingLevelSelect.appendChild(opt);
     }
     if (keep && !seen.has(keep) && !strict) {
       const opt = document.createElement("option");
       opt.value = keep;
-      opt.textContent = "Thinking: " + (labels[keep] || keep);
+      opt.textContent = ui("Thinking: ") + (labels[keep] || keep);
       elThinkingLevelSelect.appendChild(opt);
     }
     const effective = (keep && (seen.has(keep) || !strict)) ? keep : "";
@@ -5066,16 +5707,17 @@
     if (oauthProf && oauthProf.oauth_connected) {
       const cnt = Array.isArray(oauthProf.available_models) ? oauthProf.available_models.length : 0;
       const who = oauthProf.oauth_account ? ` (${oauthProf.oauth_account})` : "";
-      elOAuthStatusText.textContent = `Connected${who} · ${cnt || 1} models · auto-refresh active`;
-      elBtnOAuthStart.textContent = "Reconnect";
+      elOAuthStatusText.textContent = ui("Connected{0} · {1} · auto-refresh active", who,
+        cnt > 1 ? ui("{0} models", cnt) : ui("1 model"));
+      elBtnOAuthStart.textContent = ui("Reconnect");
       elBtnOAuthDisconnect.hidden = false;
     } else if (oauthProf) {
-      elOAuthStatusText.textContent = "Disconnected · reconnect to use your ChatGPT subscription.";
-      elBtnOAuthStart.textContent = "Connect with ChatGPT";
+      elOAuthStatusText.textContent = ui("Disconnected · reconnect to use your ChatGPT subscription.");
+      elBtnOAuthStart.textContent = ui("Connect with ChatGPT");
       elBtnOAuthDisconnect.hidden = true;
     } else {
-      elOAuthStatusText.textContent = "Connect your ChatGPT Plus/Pro subscription via the official Responses API.";
-      elBtnOAuthStart.textContent = "Connect with ChatGPT";
+      elOAuthStatusText.textContent = ui("Connect your ChatGPT Plus/Pro subscription via the official Responses API.");
+      elBtnOAuthStart.textContent = ui("Connect with ChatGPT");
       elBtnOAuthDisconnect.hidden = true;
     }
   }
@@ -5090,7 +5732,7 @@
     elOneshotModelSelect.innerHTML = "";
     const defOpt = document.createElement("option");
     defOpt.value = "";
-    defOpt.textContent = "Same as main model (inherited)";
+    defOpt.textContent = ui("Same as main model (inherited)");
     elOneshotModelSelect.appendChild(defOpt);
 
     let matched = curVal === "";
@@ -5201,7 +5843,7 @@
         profile_id = raw.slice(0, idx);
         model = raw.slice(idx + 2);
       }
-      if (elOneshotModelHint) elOneshotModelHint.textContent = "Saving...";
+      if (elOneshotModelHint) elOneshotModelHint.textContent = ui("Saving...");
       try {
         const resp = await fetch("/api/models/scout", {
           method: "POST",
@@ -5209,10 +5851,10 @@
           body: JSON.stringify({ profile_id, model })
         });
         const data = await resp.json();
-        if (!resp.ok) throw new Error(data.error || "Failed to save scout model");
+        if (!resp.ok) throw new Error(noticeText(data.error) || ui("Failed to save scout model"));
         applyModelsPayload(data);
         if (elOneshotModelHint) {
-          elOneshotModelHint.textContent = profile_id ? `Active: ${model}` : "Inherited from main model";
+          elOneshotModelHint.textContent = profile_id ? ui("Active: {0}", model) : ui("Inherited from main model");
           setTimeout(() => { if (elOneshotModelHint) elOneshotModelHint.textContent = ""; }, 2200);
         }
       } catch (err) {
@@ -5272,7 +5914,7 @@
         body: JSON.stringify(sid ? {provider_id: id, model: modelId} : {id, model: modelId})
       });
       const data = await resp.json();
-      if (!resp.ok) throw new Error(data.error || "Failed to select model");
+      if (!resp.ok) throw new Error(noticeText(data.error) || ui("Failed to select model"));
       if (sid) {
         upsertSessionInList(data.session);
         applyThinkingLevelUI(data.session.thinking_level || "");
@@ -5280,7 +5922,7 @@
         applyModelsPayload(data);
       }
     } catch (err) {
-      alert("Could not switch model: " + err.message);
+      alert(ui("Could not switch model: ") + err.message);
     } finally {
       selectionPending = false;
       renderModelsUI();
@@ -5296,7 +5938,7 @@
         body: JSON.stringify({ id, model: modelId })
       });
       const data = await resp.json();
-      if (!resp.ok) throw new Error(data.error || "Failed to update favorite");
+      if (!resp.ok) throw new Error(noticeText(data.error) || ui("Failed to update favorite"));
       applyModelsPayload(data);
     } catch (err) {
       console.error("Failed to toggle favorite:", err);
@@ -5304,12 +5946,12 @@
   }
 
   async function deleteModel(m) {
-    if (!confirm(`Delete provider "${m.name}" from inventory?`)) return;
+    if (!confirm(ui("Delete provider \"{0}\" from inventory?", m.name))) return;
     elMfError.textContent = "";
     try {
       const resp = await fetch("/api/models/" + encodeURIComponent(m.id), { method: "DELETE" });
       const data = await resp.json();
-      if (!resp.ok) throw new Error(data.error || "Failed to delete provider");
+      if (!resp.ok) throw new Error(noticeText(data.error) || ui("Failed to delete provider"));
       applyModelsPayload(data);
       if (elMfId.value === m.id) resetModelForm();
     } catch (err) {
@@ -5332,12 +5974,12 @@
 
   elBtnModelsRefresh.addEventListener("click", async () => {
     elBtnModelsRefresh.disabled = true;
-    withIcon(elBtnModelsRefresh, "loader", "Refreshing…");
+    withIcon(elBtnModelsRefresh, "loader", ui("Refreshing…"));
     try {
       await loadModels(true);
     } finally {
       elBtnModelsRefresh.disabled = false;
-      withIcon(elBtnModelsRefresh, "reload", "Refresh lists");
+      withIcon(elBtnModelsRefresh, "reload", ui("Refresh lists"));
     }
   });
 
@@ -5376,12 +6018,12 @@
     const baseUrl = elMfBaseUrl.value.trim();
     const model = elMfModel.value.trim();
     if (!baseUrl) {
-      elMfError.textContent = "Enter the Base URL first to detect capabilities.";
+      elMfError.textContent = ui("Enter the Base URL first to detect capabilities.");
       elMfBaseUrl.focus();
       return;
     }
     elBtnMfProbe.disabled = true;
-    elBtnMfProbe.textContent = "Detecting...";
+    elBtnMfProbe.textContent = ui("Detecting...");
     try {
       const resp = await fetch("/api/models/probe", {
         method: "POST",
@@ -5395,7 +6037,7 @@
       });
       const data = await resp.json();
       if (baseUrl !== elMfBaseUrl.value.trim() || model !== elMfModel.value.trim()) return;
-      if (!resp.ok) throw new Error(data.error || "Failed to probe capabilities");
+      if (!resp.ok) throw new Error(noticeText(data.error) || ui("Failed to probe capabilities"));
       if (data.context_window > 0) {
         elMfContextWindow.value = String(data.context_window);
       }
@@ -5411,21 +6053,21 @@
       const srcLabels = {
         "llama-server:/props": "llama-server API (/props)",
         "api:/models": "API (/models)",
-        "catalog": "model catalog",
-        "default": "default value"
+        "catalog": ui("model catalog"),
+        "default": ui("default value")
       };
       const visPart = typeof data.vision === "boolean"
-        ? (data.vision ? " · vision yes" : " · text only")
+        ? (data.vision ? ui(" · vision yes") : ui(" · text only"))
         : "";
       const cntPart = Array.isArray(data.available_models) && data.available_models.length > 1
-        ? ` · ${data.available_models.length} models found`
+        ? ui(" · {0} models found", data.available_models.length)
         : "";
-      elMfProbeHint.textContent = `Detected: ${formatNumber(data.context_window)} tok (${srcLabels[data.source] || data.source}${visPart}${cntPart})`;
+      elMfProbeHint.textContent = ui("Detected: {0} tok ({1}{2}{3})", formatNumber(data.context_window), srcLabels[data.source] || data.source, visPart, cntPart);
     } catch (err) {
       elMfError.textContent = err.message;
     } finally {
       elBtnMfProbe.disabled = false;
-      elBtnMfProbe.textContent = "Detect";
+      elBtnMfProbe.textContent = ui("Detect");
     }
   });
 
@@ -5440,7 +6082,7 @@
           body: JSON.stringify({})
         });
         const data = await resp.json();
-        if (!resp.ok) throw new Error(data.error || "Could not start OpenAI OAuth");
+        if (!resp.ok) throw new Error(noticeText(data.error) || ui("Could not start OpenAI OAuth"));
         elOAuthAuthorizeLink.href = data.authorize_url;
         elOAuthAuthorizeLink.textContent = data.authorize_url;
         elOAuthCallbackInput.value = "";
@@ -5467,11 +6109,11 @@
     elBtnOAuthExchange.addEventListener("click", async () => {
       const cb = (elOAuthCallbackInput.value || "").trim();
       if (!cb) {
-        elOAuthFeedback.textContent = "Paste the full callback URL first.";
+        elOAuthFeedback.textContent = ui("Paste the full callback URL first.");
         elOAuthCallbackInput.focus();
         return;
       }
-      elOAuthFeedback.textContent = "Exchanging code and fetching models...";
+      elOAuthFeedback.textContent = ui("Exchanging code and fetching models...");
       elBtnOAuthExchange.disabled = true;
       try {
         const resp = await fetch("/api/oauth/openai/exchange", {
@@ -5480,11 +6122,11 @@
           body: JSON.stringify({ callback_url: cb, select: true })
         });
         const data = await resp.json();
-        if (!resp.ok) throw new Error(data.error || "Failed to complete OAuth connection");
+        if (!resp.ok) throw new Error(noticeText(data.error) || ui("Failed to complete OAuth connection"));
         applyModelsPayload(data);
         elOAuthPendingBox.hidden = true;
         elOAuthCallbackInput.value = "";
-        elOAuthFeedback.textContent = `Connected successfully (${data.discovered_count || 0} models detected).`;
+        elOAuthFeedback.textContent = ui("Connected successfully ({0} models detected).", data.discovered_count || 0);
       } catch (err) {
         elOAuthFeedback.textContent = "Error: " + err.message;
       } finally {
@@ -5495,8 +6137,8 @@
 
   if (elBtnOAuthDisconnect) {
     elBtnOAuthDisconnect.addEventListener("click", async () => {
-      if (!confirm("Disconnect and revoke ChatGPT OAuth tokens in Diablet?")) return;
-      elOAuthFeedback.textContent = "Disconnecting...";
+      if (!confirm(ui("Disconnect and revoke ChatGPT OAuth tokens in Diablet?"))) return;
+      elOAuthFeedback.textContent = ui("Disconnecting...");
       elBtnOAuthDisconnect.disabled = true;
       try {
         const oauthProf = (modelsInventory.models || []).find(m => m.auth_mode === "openai_oauth");
@@ -5506,10 +6148,10 @@
           body: JSON.stringify({ id: oauthProf?.id || "" })
         });
         const data = await resp.json();
-        if (!resp.ok) throw new Error(data.error || "Failed to disconnect OAuth");
+        if (!resp.ok) throw new Error(noticeText(data.error) || ui("Failed to disconnect OAuth"));
         applyModelsPayload(data);
         elOAuthPendingBox.hidden = true;
-        elOAuthFeedback.textContent = "ChatGPT OAuth session disconnected and revoked.";
+        elOAuthFeedback.textContent = ui("ChatGPT OAuth session disconnected and revoked.");
       } catch (err) {
         elOAuthFeedback.textContent = "Error: " + err.message;
       } finally {
@@ -5535,7 +6177,7 @@
     const existing = modelsInventory.models.find(m => m.id === payload.id);
     if (existing?.has_api_key && !payload.api_key &&
         new URL(existing.base_url).origin !== new URL(payload.base_url).origin) {
-      if (!confirm("The endpoint origin changed. Save without a key and delete the stored key for this provider? Cancel to enter a new key.")) return;
+      if (!confirm(ui("The endpoint origin changed. Save without a key and delete the stored key for this provider? Cancel to enter a new key."))) return;
       payload.clear_api_key = true;
     }
     if (elMfInCost.value.trim() !== "") {
@@ -5555,7 +6197,7 @@
         body: JSON.stringify(payload)
       });
       const data = await resp.json();
-      if (!resp.ok) throw new Error(data.error || "Failed to save provider");
+      if (!resp.ok) throw new Error(noticeText(data.error) || ui("Failed to save provider"));
       applyModelsPayload(data);
       resetModelForm();
     } catch (err) {
@@ -5579,7 +6221,7 @@
       const removeBtn = document.createElement("button");
       removeBtn.type = "button";
       withIcon(removeBtn, "close");
-      removeBtn.title = "Remove from this message";
+      removeBtn.title = ui("Remove from this message");
       removeBtn.addEventListener("click", () => {
         draft.files.splice(idx, 1);
         storeDraft(activeSessionId);
@@ -5603,11 +6245,11 @@
     for (const file of fileList) {
       fd.append("file", file, file.name);
     }
-    setStatus("busy", "Uploading file...");
+    setStatus("busy", ui("Uploading file..."));
     try {
       const resp = await fetch("/api/upload", { method: "POST", body: fd });
       const data = await resp.json();
-      if (!resp.ok) throw new Error(data.error || "Failed to upload file");
+      if (!resp.ok) throw new Error(noticeText(data.error) || ui("Failed to upload file"));
       if (Array.isArray(data.files)) {
         draft.files.push(...data.files);
         if (drafts.get(draft.id) === draft) {
@@ -5616,7 +6258,7 @@
         }
       }
     } catch (err) {
-      alert("Upload error: " + err.message);
+      alert(ui("Upload error: ") + err.message);
     } finally {
       draft.uploading--;
       syncActiveSessionUI();
@@ -5683,7 +6325,7 @@
     if (!activeSessionId || !activeSessionHasMessages) {
       const div = document.createElement("div");
       div.className = "banner-error";
-      div.textContent = "No history in the active session to compact.";
+      liveLabel(div, () => { div.textContent = ui("No history in the active session to compact."); });
       elMessages.appendChild(div);
       scrollToBottom(true);
       return;
@@ -5702,7 +6344,7 @@
       });
       const data = await resp.json();
       if (!resp.ok) {
-        throw new Error(data.error || ("HTTP " + resp.status));
+        throw new Error(noticeText(data.error) || ("HTTP " + resp.status));
       }
       if (Array.isArray(data.sessions)) {
         sessionsList = data.sessions;
@@ -5716,7 +6358,7 @@
       if (!(err && err.name === "AbortError")) {
         const div = document.createElement("div");
         div.className = "banner-error";
-        div.textContent = "Compaction failed: " + (err ? err.message : String(err));
+        liveLabel(div, () => { div.textContent = ui("Compaction failed: ") + (err ? err.message : String(err)); });
         elMessages.appendChild(div);
         scrollToBottom(true);
       }
@@ -5749,7 +6391,7 @@
     if (!withdraw) {
       const message = elPrompt.value.trim();
       if (!message || note || draft.pending || draft.files.length || draft.uploading) return;
-      if (/^\/compact(\s|$)/.test(message)) return alert("Compacting requires the current turn to finish.");
+      if (/^\/compact(\s|$)/.test(message)) return alert(ui("Compacting requires the current turn to finish."));
       note = { id: randomRunId(), run_id: stream.runId, message };
       draft.pending = note;
       elPrompt.value = "";
@@ -5766,10 +6408,10 @@
       if (!resp.ok) {
         if (!withdraw) settleIntervention(id, note.id, false);
         const data = await resp.json().catch(() => ({}));
-        if (id === activeSessionId) alert(data.error || "Could not update intervention.");
+        if (id === activeSessionId) alert(noticeText(data.error) || ui("Could not update intervention."));
       }
     } catch (_) {
-      if (id === activeSessionId) alert("Unconfirmed. Check the turn before resending.");
+      if (id === activeSessionId) alert(ui("Unconfirmed. Check the turn before resending."));
     } finally {
       syncActiveSessionUI();
     }
@@ -5850,7 +6492,7 @@
       if ((message === "/compact" || message.startsWith("/compact ")) && !files.length) {
         const notice = document.getElementById("sessionNotice");
         if (notice) {
-          notice.textContent = "/compact can only run after the current turn finishes.";
+          notice.textContent = ui("/compact can only run after the current turn finishes.");
           notice.hidden = false;
         }
         return;
@@ -5958,7 +6600,7 @@
       if (!data.length) return; // heartbeat
       const seq = Number(lines.find(l => l.startsWith("id:"))?.slice(3));
       if (seq <= stream.after) return;
-      if (seq !== stream.after + 1) throw new Error("Missing turn events");
+      if (seq !== stream.after + 1) throw new Error(ui("Missing turn events"));
       const event = lines.find(l => l.startsWith("event:"))?.slice(6).trim();
       const payload = JSON.parse(data.join("\n"));
       stream.after = seq;
@@ -6005,7 +6647,7 @@
           turn.showWarning(payload.message);
           break;
         case "retry":
-          status("busy", "Retry " + payload.attempt + " in " + formatDuration(payload.delay_ms));
+          status("busy", () => ui("Retry {0} in {1}", payload.attempt, formatDuration(payload.delay_ms)));
           break;
         case "thinking":
           status("busy", "Thinking...");
@@ -6090,7 +6732,7 @@
               break;
             }
             if (resp.status === 410 || resp.status === 404 || resp.status === 400) {
-              if (!stream.confirmed && failures < 2) throw new Error("Waiting for turn confirmation");
+              if (!stream.confirmed && failures < 2) throw new Error(ui("Waiting for turn confirmation"));
               if (!stream.confirmed) {
                 hadStopOrError = true;
                 restoreRejected();
@@ -6173,7 +6815,7 @@
       stream.statusText = "Stopping...";
       stream.stopRequested = true;
     }
-    if (id === activeSessionId) setStatus("stopped", "Stopping...");
+    if (id === activeSessionId) setStatus("stopped", ui("Stopping..."));
     // Even without headers, run_id prevents stopping another turn in the session.
     try {
       const resp = await fetch("/api/stop", {
@@ -6186,13 +6828,13 @@
       if (stream && data.stopped) stream.stopRequested = false;
       if (!stream && id === activeSessionId) await openSession(id);
     } catch (err) {
-      if (id === activeSessionId) setStatus("stopped", "Could not confirm STOP. Retry.");
+      if (id === activeSessionId) setStatus("stopped", ui("Could not confirm STOP. Retry."));
     }
   }
 
   function triggerStop() {
     if (isCompacting && compactFetchController) {
-      setStatus("stopped", "Cancelling compaction...");
+      setStatus("stopped", ui("Cancelling compaction..."));
       compactFetchController.abort();
     } else if (isSessionRunning(activeSessionId)) {
       stopTurn(activeSessionId, activeStreams.get(activeSessionId));
@@ -6273,7 +6915,7 @@
       cmdSpan.textContent = "/" + item.name;
       const descSpan = document.createElement("span");
       descSpan.className = "slash-desc";
-      descSpan.textContent = item.summary || "";
+      descSpan.textContent = item.name === "help" && item.summary === "Answer questions about Diablet" ? ui(item.summary) : item.summary || "";
       btn.appendChild(cmdSpan);
       btn.appendChild(descSpan);
       btn.addEventListener("mousedown", (e) => {
@@ -6295,7 +6937,7 @@
     refreshSlashCommands();
     const prefix = m[1].toLowerCase();
     const all = [
-      { name: "compact", summary: "Summarize and compact session history (optional: focus)" },
+      { name: "compact", summary: ui("Summarize and compact session history (optional: focus)") },
       ...slashCommandsCache
     ];
     slashMenuItems = all.filter(it => it.name.startsWith(prefix));
@@ -6364,10 +7006,10 @@
   }
   async function previewRequest(view, path, method = "GET", body, type) {
     const url = new URL(path, view.base);
-    if (url.origin !== view.base.origin || !["GET", "HEAD", "POST"].includes(method)) throw new Error("Path not allowed");
+    if (url.origin !== view.base.origin || !["GET", "HEAD", "POST"].includes(method)) throw new Error(ui("Path not allowed"));
     const prefix = "/preview/" + view.base.port + "/";
     const target = new URL(prefix + url.pathname.slice(1) + url.search, location.origin);
-    if (!target.pathname.startsWith(prefix)) throw new Error("Path not allowed");
+    if (!target.pathname.startsWith(prefix)) throw new Error(ui("Path not allowed"));
     return rawFetch(target, {
       method, body, headers: type ? { "Content-Type": type } : {}, signal: view.controller.signal,
       redirect: "error", cache: "no-store"
@@ -6385,7 +7027,7 @@
   });
   // Runs exclusively inside the iframe. A private channel per request lets
   // concurrent fetches complete in any order.
-  function miniappFetch() {
+  function miniappFetch(unavailable) {
     // Internal anchor links inside srcdoc must scroll within the miniapp.
     const scroll = hash => document.getElementById(decodeURIComponent(hash.slice(1)))?.scrollIntoView();
     window.addEventListener("message", e => {
@@ -6406,7 +7048,7 @@
       const response = new Promise((resolve, reject) => {
         channel.port1.onmessage = ({ data }) => {
           channel.port1.close();
-          if (!data) return reject(new TypeError("Miniapp request unavailable"));
+          if (!data) return reject(new TypeError(unavailable));
           resolve(new Response(data.bytes, { status: data.status, headers: { "Content-Type": data.type || "" } }));
         };
       });
@@ -6417,7 +7059,7 @@
   async function loadMiniapp(base) {
     const frame = document.createElement("iframe");
     frame.className = "canvas-iframe active";
-    frame.title = "Local miniapp on port " + base.port;
+    frame.title = ui("Local miniapp on port ") + base.port;
     frame.sandbox = "allow-scripts";
     frame.referrerPolicy = "no-referrer";
     const view = preview = { frame, base, controller: new AbortController() };
@@ -6425,10 +7067,10 @@
     const status = text => {
       frame.srcdoc = '<body style="background:#111110;color:#faf7f2;font:16px system-ui;padding:1rem">' + escapeHTML(text);
     };
-    status("Loading miniapp…");
+    status(ui("Loading miniapp…"));
     try {
       const resp = await previewRequest(view, base.href);
-      if (!resp.ok) throw new Error("HTTP " + resp.status + " · Check port " + base.port + " and verify the app is running.");
+      if (!resp.ok) throw new Error("HTTP " + resp.status + ui(" · Check port ") + base.port + ui(" and verify the app is running."));
       const html = await resp.text();
       if (!resp.headers.get("Content-Type")?.includes("text/html")) return status(html);
       // Template content is inert. Resolving assets before handing the document
@@ -6441,7 +7083,7 @@
         const src = node.getAttribute(attr);
         if (!src || src.startsWith("data:")) return;
         const file = await previewRequest(view, src);
-        if (!file.ok) throw new Error("Could not load " + src);
+        if (!file.ok) throw new Error(ui("Could not load ") + src);
         const blob = await file.blob();
         const reader = new FileReader();
         node.setAttribute(attr, await new Promise((resolve, reject) => {
@@ -6453,10 +7095,10 @@
       if (preview !== view) return;
       frame.srcdoc = '<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" ' +
         'content="default-src \'none\'; script-src \'unsafe-inline\' data:; style-src \'unsafe-inline\' data:; img-src data: blob:; base-uri \'none\'; form-action \'none\'">' +
-        '<script>(' + miniappFetch.toString() + ')()<\/script>' + template.innerHTML;
+        '<script>(' + miniappFetch.toString() + ')(' + JSON.stringify(ui("Miniapp request unavailable")) + ')<\/script>' + template.innerHTML;
       if (base.hash) frame.addEventListener("load", () => frame.contentWindow.postMessage({ hash: base.hash }, "*"), { once: true });
     } catch (err) {
-      if (preview === view) status("Could not open miniapp. " + err.message);
+      if (preview === view) status(ui("Could not open miniapp. ") + err.message);
     }
   }
 
@@ -6478,7 +7120,7 @@
     try {
       if (!["http:", "https:"].includes(new URL(clean, location.href).protocol)) throw new Error();
     } catch (_) {
-      alert("Use an HTTP or HTTPS URL.");
+      alert(ui("Use an HTTP or HTTPS URL."));
       return;
     }
     clearPreview();
@@ -6556,11 +7198,11 @@
 
   function scoutStatusLabel(status) {
     switch (status) {
-      case "running": return "running";
-      case "completed": return "completed";
-      case "stopped": return "stopped";
+      case "running": return ui("running");
+      case "completed": return ui("completed");
+      case "stopped": return ui("stopped");
       case "error": return "error";
-      default: return status || "unknown";
+      default: return status || ui("unknown");
     }
   }
 
@@ -6593,16 +7235,16 @@
       elBtnSubagents.classList.add("running");
       const firstActive = scoutRuns.find((r) => r.status === "running");
       const stepPart = firstActive && firstActive.max_steps
-        ? ` · step ${Math.max(1, firstActive.steps || 0)}/${firstActive.max_steps}`
+        ? ui(" · step {0}/{1}", Math.max(1, firstActive.steps || 0), firstActive.max_steps)
         : "";
-      const countText = scoutActiveCount === 1 ? "1 running" : `${scoutActiveCount} running`;
+      const countText = scoutActiveCount === 1 ? ui("1 running") : ui("{0} running", scoutActiveCount);
       elSubagentsLabel.textContent = countText + stepPart;
       elSubagentsDialogBadge.textContent = countText;
       elSubagentsDialogBadge.className = "subagent-badge running";
     } else {
       elBtnSubagents.classList.remove("running");
-      elSubagentsLabel.textContent = "Scouts";
-      elSubagentsDialogBadge.textContent = "0 active";
+      elSubagentsLabel.textContent = ui("Scouts");
+      elSubagentsDialogBadge.textContent = ui("0 active");
       elSubagentsDialogBadge.className = "subagent-badge";
     }
   }
@@ -6612,7 +7254,7 @@
     if (!scoutRuns.length) {
       const empty = document.createElement("div");
       empty.className = "subagent-empty";
-      empty.textContent = "No scout runs recorded yet.";
+      empty.textContent = ui("No scout runs recorded yet.");
       elSubagentsList.appendChild(empty);
       return;
     }
@@ -6638,7 +7280,7 @@
 
       const promptEl = document.createElement("div");
       promptEl.className = "subagent-item-prompt";
-      promptEl.textContent = run.prompt || "(no prompt)";
+      promptEl.textContent = run.prompt || ui("(no prompt)");
 
       const meta = document.createElement("div");
       meta.className = "subagent-item-meta";
@@ -6670,7 +7312,7 @@
     }
     if (metaObj.max_steps) {
       const st = document.createElement("span");
-      st.textContent = `step ${metaObj.steps || 0}/${metaObj.max_steps}`;
+      st.textContent = ui("step {0}/{1}", metaObj.steps || 0, metaObj.max_steps);
       elSubagentDetailMeta.appendChild(st);
     }
     if (metaObj.duration_ms !== undefined && metaObj.duration_ms !== null) {
@@ -6688,7 +7330,7 @@
     const isRunActive = metaObj.status === "running";
     elBtnSubagentStop.hidden = !isRunActive;
     elBtnSubagentStop.disabled = false;
-    elBtnSubagentStop.textContent = "STOP";
+    elBtnSubagentStop.textContent = ui("STOP");
   }
 
   function appendScoutCard(kind, titleLeft, titleRight, textBody) {
@@ -6719,9 +7361,9 @@
     const label = document.createElement("div");
     label.className = "subagent-card-label";
     const left = document.createElement("span");
-    left.textContent = `Step ${ev.step || 1} · bash`;
+    left.textContent = ui("Step {0} · bash", ev.step || 1);
     const right = document.createElement("span");
-    right.textContent = "running...";
+    right.textContent = ui("running...");
     label.appendChild(left);
     label.appendChild(right);
 
@@ -6732,7 +7374,7 @@
     const details = document.createElement("details");
     details.className = "subagent-bash-details";
     const summary = document.createElement("summary");
-    disclosure(summary, "Output pending…");
+    disclosure(summary, ui("Output pending…"));
     const outPre = document.createElement("pre");
     outPre.textContent = "";
     details.appendChild(summary);
@@ -6756,10 +7398,10 @@
       scoutPendingBashCards.pop();
     }
     const ec = typeof ev.exit_code === "number" ? ev.exit_code : 0;
-    entry.right.textContent = `exit ${ec} · ${formatScoutDuration(ev.duration_ms)}`;
-    const outText = ev.output || "(no output)";
+    entry.right.textContent = ui("exit ") + `${ec} · ${formatScoutDuration(ev.duration_ms)}`;
+    const outText = ev.output || ui("(no output)");
     const lineCount = outText.split("\n").length;
-    disclosure(entry.summary, `Output (${lineCount} ${lineCount === 1 ? "line" : "lines"})`);
+    disclosure(entry.summary, ui("Output ({0} {1})", lineCount, ui(lineCount === 1 ? "line" : "lines")));
     entry.outPre.textContent = outText;
     if (lineCount <= 8) {
       entry.details.open = true;
@@ -6797,7 +7439,7 @@
       liveMeta.project_path = ev.project_path || liveMeta.project_path;
       liveMeta.max_steps = ev.max_steps || liveMeta.max_steps;
       updateScoutDetailHeader(liveMeta);
-      appendScoutCard("", "Delegated prompt", ev.id || "", ev.prompt || "");
+      appendScoutCard("", ui("Delegated prompt"), ev.id || "", ev.prompt || "");
     });
 
     es.addEventListener("step_start", (e) => {
@@ -6827,7 +7469,7 @@
       if (ev.step) liveMeta.steps = ev.step;
       if (ev.duration_ms) liveMeta.duration_ms = ev.duration_ms;
       updateScoutDetailHeader(liveMeta);
-      appendScoutCard("final", "Final response returned to main thread", formatScoutDuration(ev.duration_ms), ev.response || "(empty)");
+      appendScoutCard("final", ui("Final response returned to main thread"), formatScoutDuration(ev.duration_ms), ev.response || ui("(empty)"));
     });
 
     es.addEventListener("stopped", (e) => {
@@ -6836,7 +7478,7 @@
       liveMeta.status = "stopped";
       if (ev.duration_ms) liveMeta.duration_ms = ev.duration_ms;
       updateScoutDetailHeader(liveMeta);
-      appendScoutCard("stopped", "Execution stopped (STOP / SIGKILL)", formatScoutDuration(ev.duration_ms), ev.error || "Stopped by operator");
+      appendScoutCard("stopped", ui("Execution stopped (STOP / SIGKILL)"), formatScoutDuration(ev.duration_ms), noticeText(ev.error) || ui("Stopped by operator"));
     });
 
     es.addEventListener("error", (e) => {
@@ -6846,7 +7488,7 @@
       liveMeta.status = "error";
       if (ev.duration_ms) liveMeta.duration_ms = ev.duration_ms;
       updateScoutDetailHeader(liveMeta);
-      appendScoutCard("error", "Scout error", formatScoutDuration(ev.duration_ms), ev.error || "Unknown error");
+      appendScoutCard("error", ui("Scout error"), formatScoutDuration(ev.duration_ms), noticeText(ev.error) || ui("Unknown error"));
     });
 
     es.addEventListener("stream_end", () => {
@@ -6917,13 +7559,13 @@
   elBtnSubagentStop.addEventListener("click", async () => {
     if (!selectedScoutId) return;
     elBtnSubagentStop.disabled = true;
-    elBtnSubagentStop.textContent = "Stopping...";
+    elBtnSubagentStop.textContent = ui("Stopping...");
     try {
       await fetch(`/api/scout/runs/${encodeURIComponent(selectedScoutId)}/stop`, { method: "POST" });
       await refreshScoutRuns();
     } catch (_) {
       elBtnSubagentStop.disabled = false;
-      elBtnSubagentStop.textContent = "STOP";
+      elBtnSubagentStop.textContent = ui("STOP");
     }
   });
 
@@ -6954,14 +7596,16 @@
     if (elNewProjectDialog.open) elNewProjectDialog.close();
     if (elImageLightbox.open) elImageLightbox.close();
     closeCanvas();
-    elAuthError.textContent = errMsg;
+    elBtnAuthLogin.textContent = ui("Unlock");
+    authErrorMessage = errMsg;
+    elAuthError.textContent = noticeText(errMsg);
     document.querySelector(".app").inert = true;
     elAuthOverlay.classList.remove("hidden");
     elAuthTokenInput.focus();
   }
 
   function hideAuthOverlay() {
-    elAuthError.textContent = "";
+    authErrorMessage = elAuthError.textContent = "";
     elAuthTokenInput.value = "";
     elAuthOverlay.classList.add("hidden");
     document.querySelector(".app").inert = false;
@@ -6981,9 +7625,9 @@
     e.preventDefault();
     const token = elAuthTokenInput.value.trim();
     if (!token) return;
-    elAuthError.textContent = "";
+    authErrorMessage = elAuthError.textContent = "";
     elBtnAuthLogin.disabled = true;
-    elBtnAuthLogin.textContent = "Verifying...";
+    elBtnAuthLogin.textContent = ui("Verifying...");
     try {
       const resp = await rawFetch("/api/auth/login", {
         method: "POST",
@@ -7000,12 +7644,13 @@
       hideAuthOverlay();
       await bootstrapApp();
     } catch (err) {
-      elAuthError.textContent = err ? err.message : "Authentication error";
+      authErrorMessage = err ? err.message : "Authentication error";
+      elAuthError.textContent = noticeText(authErrorMessage);
       elAuthTokenInput.select();
       elAuthTokenInput.focus();
     } finally {
       elBtnAuthLogin.disabled = false;
-      elBtnAuthLogin.textContent = "Unlock";
+      elBtnAuthLogin.textContent = ui("Unlock");
     }
   });
 
@@ -7088,6 +7733,41 @@
     const savedScale = localStorage.getItem(LS_UI_SCALE);
     if (savedScale) applyUiScale(savedScale);
   } catch (_) {}
+
+  for (const button of document.querySelectorAll("[data-lang]")) {
+    button.addEventListener("click", () => {
+      if (button.dataset.lang === language) return;
+      language = button.dataset.lang;
+      try { localStorage.setItem(LS_LANGUAGE, language); } catch (_) {}
+      applyLanguage();
+      if (!elAuthOverlay.classList.contains("hidden")) {
+        elAuthError.textContent = noticeText(authErrorMessage);
+        elBtnAuthLogin.textContent = ui(elBtnAuthLogin.disabled ? "Verifying..." : "Unlock");
+        return;
+      }
+
+      // Refresh controls only. Keep drafts, stream cursors, queues and the browser intact.
+      const project = elProjectSelect.value;
+      renderProjectsSelect();
+      elProjectSelect.value = project;
+      renderSessionsList();
+      renderAlerts();
+      renderModelsUI();
+      renderAttachmentsBar();
+      updateSubagentsTopIndicator();
+      if (!elSlashMenu.hidden) updateSlashMenu();
+      if (elMessages.querySelector(".empty-state")) renderEmptyState();
+      for (const root of [elMessages, ...Array.from(activeStreams.values(), s => s.fragment)]) {
+        if (!root) continue;
+        for (const btn of root.querySelectorAll(".code-copy, .open-canvas-btn")) {
+          if (btn.classList.contains("code-copy")) withIcon(btn, "copy", ui("Copy"));
+          else withIcon(btn, "canvas", ui("Open in canvas"));
+        }
+        for (const node of root.querySelectorAll("[data-ui-label]")) node.refreshLabel?.();
+      }
+      autoResizeTextarea();
+    });
+  }
 
   // Initial startup
   applyLayoutFromStorage();
