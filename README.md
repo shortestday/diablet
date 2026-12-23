@@ -244,6 +244,8 @@ python3 scripts/migrate_v2_workspace.py --workspace ./workspace --config ./confi
 
 ## Contributing, Credits & License
 
-- **Contributing:** bug fixes and security hardening PRs are welcome; please open an Issue before proposing new features so we keep all changes aligned with our 4 hard invariants and *The Bitter Lesson*. See [CONTRIBUTING.md](./CONTRIBUTING.md) and [SECURITY.md](./SECURITY.md).
+> **Active development — help & feedback welcome!** Diablet is an actively developed independent project. Bug reports, security reviews, benchmark runs on other local/cloud models, docs fixes, and pull requests are very welcome—feel free to open an Issue anytime to share feedback, report friction, or propose ideas.
+
+- **Contributing:** bug fixes and security hardening PRs are welcome directly; please open an Issue before proposing new features so we keep all changes aligned with our 4 hard invariants and *The Bitter Lesson*. See [CONTRIBUTING.md](./CONTRIBUTING.md) and [SECURITY.md](./SECURITY.md).
 - **Architectural inspiration:** **[The Bitter Lesson](http://www.incompleteideas.net/IncIdeas/BitterLesson.html)** by Rich Sutton and **[FreeHand](https://github.com/microsoft/FreeHand)** by Microsoft Research.
 - **License:** [MIT License](./LICENSE).
