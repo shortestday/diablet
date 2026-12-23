@@ -1,9 +1,9 @@
 # Diablet
 
-**A self-hosted AI coding workspace with zero dependencies.** Give any frontier or local LLM **one universal tool (`bash`)**, **transparent editable JSONL memory**, a **live Chromium browser canvas** you can watch and control from desktop or phone, and a **hardened Docker egress ring**—inspired by **[The Bitter Lesson](http://www.incompleteideas.net/IncIdeas/BitterLesson.html)** (Rich Sutton) and **[Microsoft Research's FreeHand](https://github.com/microsoft/FreeHand)**.
+**A self-hosted AI coding workspace with zero external code dependencies.** Pure Go stdlib + one native `index.html`, packaged in Docker with a live Chromium browser canvas. Give any frontier or local LLM **one universal tool (`bash`)**, **transparent editable JSONL memory**, a **shared browser** you can watch and control from desktop or phone, and a **hardened egress ring**—inspired by **[The Bitter Lesson](http://www.incompleteideas.net/IncIdeas/BitterLesson.html)** (Rich Sutton) and **[Microsoft Research's FreeHand](https://github.com/microsoft/FreeHand)**.
 
 <p align="center">
-  <img src="./docs/screenshot-desktop.png" alt="Diablet split workspace: chat with bash, DIABLET_IMAGE visual verification, and live shared Chromium canvas" width="100%">
+  <img src="./docs/demo.gif" alt="Diablet live demo: agent builds a local latency monitor via bash, opens it in the shared Chromium canvas, and inspects it visually with DIABLET_IMAGE" width="100%">
 </p>
 
 - **0 backend dependencies:** pure Go standard library (`go.mod` has zero `require` entries).
