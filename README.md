@@ -119,12 +119,13 @@ Read [SECURITY.md](./SECURITY.md) for the complete threat model and private vuln
 ### Projects, Parallel Sessions, Queue & Live Intervention
 - **Real project repos without clutter:** mount your repositories via `PROJECTS_HOST_DIR` → `/projects`. `bash` runs in `$PROJECT_DIR`, automatically injects project `AGENTS.md` / `DIABLET.md` (up to 16 KiB each), and never writes Diablet metadata into your repos.
 - **Up to 3 concurrent sessions:** run independent turns in parallel with per-session `STOP` (`SIGKILL` to the process group), FIFO message queuing, and live **Intervene** (inject a steering message before the next step without stopping the current command).
-- **Normal vs Intense mode & Thinking dial:** toggle `Normal` (`prompt.txt`) or `Intense` (`prompt-b.txt`) per session, and choose reasoning effort dynamically discovered from the active model (`Auto` omits the field so opaque endpoints like vLLM, SGLang, or Z.ai always work cleanly).
+- **Normal vs Intense mode & Thinking dial:** toggle `Normal` (`prompt.txt`, fast and economical for everyday work) or `Intense` (`prompt-b.txt`, adds 2 lines of deeper adaptive exploration for hard bugs or audits at higher step/token cost) per session, and choose reasoning effort dynamically discovered from the active model (`Auto` omits the field so opaque endpoints like vLLM, SGLang, or Z.ai always work cleanly).
 - **Fork, Search (`Ctrl+K`), Export/Import & Git Checkpoints:** fork at any message (optionally into a fresh Git worktree), search active and archived sessions, export/import portable JSON bundles, and save/undo per-file Git checkpoints in **Ctx → Git**.
 
 ### Emergent `.toolbox/` & Markdown `/commands`
 - Reusable scripts built by the agent live in `$WORKSPACE/.toolbox/` (e.g., a zero-dependency CDP helper). If `$WORKSPACE/.toolbox/INDEX.md` exists, Diablet safely injects up to 4 KiB (`O_NOFOLLOW`) into the system prompt so every model immediately knows what tools already exist.
 - Operator shortcuts live in `$WORKSPACE/.toolbox/commands/<name>.md` (0 fixed tokens in the system prompt). Typing `/name [args]` expands the template into your user message; a discreet `/` menu lists available commands.
+- **Tip for smaller or local models:** if a smaller local model struggles with open-ended autonomous turns, drop a lightweight step-by-step command in `$WORKSPACE/.toolbox/commands/` (e.g., `/step` or `/plan` asking the model to outline a brief plan before running `bash`, adding 0 fixed tokens when unused), keep `Thinking` on `Low` (if supported), and raise `SCOUT_MAX_TIMEOUT_SEC` if local inference is slower.
 
 ### Ephemeral Subagent (`scout`)
 Delegate heavy log triage, multi-file reading, or focused analysis without polluting main session context:

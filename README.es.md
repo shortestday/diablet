@@ -122,13 +122,14 @@ Consulta el modelo de amenazas completo y las instrucciones para informar de vul
 
 - **Repositorios de proyectos sin archivos adicionales.** Monta tus repositorios mediante `PROJECTS_HOST_DIR` → `/projects`. Diablet ejecuta `bash` en `$PROJECT_DIR`, incorpora automáticamente `AGENTS.md` y `DIABLET.md` del proyecto (hasta 16 KiB cada uno) y mantiene sus metadatos fuera de tus repositorios.
 - **Hasta 3 sesiones simultáneas.** Ejecuta turnos independientes en paralelo, detén cada sesión con **PARAR** (`SIGKILL` al grupo de procesos), pon mensajes en cola por orden de llegada (FIFO) o pulsa **Intervenir** para añadir indicaciones antes del siguiente paso sin interrumpir el comando actual.
-- **Modos Normal e Intenso y nivel de razonamiento.** Elige por sesión entre `Normal` (`prompt.txt`) e `Intenso` (`prompt-b.txt`). Los niveles se detectan a partir del modelo activo. Con `Auto` se omite el campo para que servidores como vLLM, SGLang o Z.ai puedan usar su configuración predeterminada.
+- **Modos Normal e Intenso y nivel de razonamiento.** Elige por sesión entre `Normal` (`prompt.txt`, rápido y económico para el uso diario) e `Intenso` (`prompt-b.txt`, añade 2 líneas de exploración adaptativa más profunda para auditorías o bugs difíciles a costa de más pasos y tokens). Los niveles se detectan a partir del modelo activo. Con `Auto` se omite el campo para que servidores como vLLM, SGLang o Z.ai puedan usar su configuración predeterminada.
 - **Bifurcación, búsqueda (`Ctrl+K`), exportación, importación y puntos de recuperación de Git.** Crea una copia desde cualquier mensaje, si quieres en un nuevo árbol de trabajo de Git. Busca en sesiones activas y archivadas, exporta e importa paquetes JSON portátiles y guarda puntos de recuperación o deshaz cambios por archivo en **Ctx → Git**.
 
 ### Herramientas de `.toolbox/` y comandos Markdown (`/commands`)
 
 - Los scripts reutilizables que crea el agente se guardan en `$WORKSPACE/.toolbox/`. Un ejemplo sería una utilidad CDP sin dependencias. Si existe `$WORKSPACE/.toolbox/INDEX.md`, Diablet incorpora de forma segura hasta 4 KiB al prompt del sistema (`O_NOFOLLOW`) para que todos los modelos conozcan las herramientas disponibles.
 - Los atajos del operador se guardan en `$WORKSPACE/.toolbox/commands/<name>.md` sin añadir tokens fijos al prompt del sistema. Al escribir `/name [args]`, la plantilla se expande en tu mensaje. El menú `/` muestra los comandos disponibles.
+- **Consejo para modelos pequeños o locales:** si un modelo local pequeño va justo en turnos autónomos abiertos, puedes crear un comando paso a paso en `$WORKSPACE/.toolbox/commands/` (por ejemplo `/step` o `/plan` pidiéndole un plan breve antes de ejecutar `bash`, con 0 tokens fijos cuando no se usa), fijar el razonamiento en `Low` (si lo soporta) y subir `SCOUT_MAX_TIMEOUT_SEC` si la inferencia local es más lenta.
 
 ### Subagente temporal (`scout`)
 
