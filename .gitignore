@@ -1,0 +1,33 @@
+# Local session data, uploads, and memory (never commit to Git)
+workspace/
+projects/
+proyectos/
+phoenix-data/
+eval/.lab/
+eval/results/
+
+# Local model inventory and keys (isolated from workspace, never commit to Git)
+config/
+models.json
+devices.json
+auth.token
+
+# Local secrets and environment files
+.env
+.env.*
+!.env.example
+docker-compose.override.yml
+
+# Compiled binaries and Go test outputs
+/diablet
+*.exe
+*.test
+*.out
+
+# OS and editor temp files
+.DS_Store
+Thumbs.db
+*.swp
+*~
+__pycache__/
+*.pyc

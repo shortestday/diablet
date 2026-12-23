@@ -1,0 +1,124 @@
+# Ephemeral lab environment for benchmarks and experiments.
+# Does not touch the production container, ./workspace, ./config, or host projects.
+#
+# Usage:
+#   ./eval/lab.sh up [--build] [--toolbox cdp|empty]
+#   ./eval/lab.sh down
+
+networks:
+  lab_egress:
+    driver: bridge
+  lab_isolated:
+    internal: true
+
+volumes:
+  lab_gate_ipc:
+  lab_config:
+
+services:
+  diablet-lab-gate:
+    build:
+      context: .
+      dockerfile: Dockerfile.gate
+    container_name: diablet-lab-gate
+    restart: "no"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      - "127.0.0.1:${DIABLET_LAB_PORT:-8091}:8080"
+    volumes:
+      - lab_gate_ipc:/run/gate
+    environment:
+      GATE_INGRESS_ADDR: ":8080"
+      GATE_EGRESS_ADDR: ":3128"
+      UPSTREAM_URL: "http://diablet-lab:8080"
+      ALLOWED_PRIVATE_UPSTREAMS: "${ALLOWED_PRIVATE_UPSTREAMS:-}"
+      PHOENIX_SOCK_PATH: "/run/gate/phoenix.sock"
+      PHOENIX_UPSTREAM_URL: "${PHOENIX_UPSTREAM_URL:-http://diablet-phoenix:6006}"
+    networks:
+      - lab_egress
+      - lab_isolated
+    depends_on:
+      - diablet-lab
+
+  diablet-lab:
+    build: .
+    container_name: diablet-lab
+    restart: "no"
+    init: true
+    shm_size: "1gb"
+    pids_limit: 256
+    mem_limit: ${MEM_LIMIT:-4g}
+    cpus: ${CPU_LIMIT:-2.0}
+    dns_search:
+      - "."
+    cap_drop:
+      - ALL
+    cap_add:
+      - SETUID
+      - SETGID
+      - CHOWN
+      - FOWNER
+      - DAC_OVERRIDE
+      - KILL
+    security_opt:
+      - no-new-privileges:true
+    entrypoint:
+      - /bin/bash
+      - -lc
+      - |
+        set -eu
+        umask 077
+        chown root:root /config
+        chmod 700 /config
+        if [ -f /config/lab-seed/models.json ] && [ ! -f /config/models.json ]; then
+          python3 -c 'import json; d=json.load(open("/config/lab-seed/models.json")); [m.pop("oauth_refresh_token", None) for m in d.get("models", [])]; (d.setdefault("scout_profile_id", d.pop("oneshot_profile_id")) if "oneshot_profile_id" in d else None); (d.setdefault("scout_model", d.pop("oneshot_model")) if "oneshot_model" in d else None); open("/config/models.json", "w").write(json.dumps(d, indent=2) + "\n")'
+          chown root:root /config/models.json
+          chmod 600 /config/models.json
+        fi
+        exec /app/start.sh
+    volumes:
+      - ./eval/.lab/workspace:/workspace
+      - ./eval/.lab/projects:/projects
+      - lab_config:/config
+      # The root-only parent also protects host files owned by AGENT_UID.
+      - ${LAB_CONFIG_SEED_DIR:-./eval/.lab/seed}:/config/lab-seed:ro
+      - ${PROMPT_HOST_FILE:-./prompt.txt}:/app/prompt.txt:ro
+      - ${PROMPT_INTENSE_HOST_FILE:-./prompt-b.txt}:/app/prompt-b.txt:ro
+      - lab_gate_ipc:/run/gate
+    networks:
+      - lab_isolated
+    environment:
+      HOST: "0.0.0.0"
+      PORT: "8080"
+      WORKSPACE_DIR: "/workspace"
+      PROJECTS_DIR: "/projects"
+      MODELS_FILE: "/config/models.json"
+      AUTH_TOKEN_FILE: "/config/auth.token"
+      DIABLET_AUTH_TOKEN: "${DIABLET_LAB_AUTH_TOKEN:-}"
+      AGENT_UID: "${AGENT_UID:-1000}"
+      AGENT_GID: "${AGENT_GID:-1000}"
+      VNC_TARGET: "http://127.0.0.1:6080"
+      HTTP_PROXY: "http://diablet-lab-gate:3128"
+      HTTPS_PROXY: "http://diablet-lab-gate:3128"
+      NO_PROXY: "127.0.0.1,localhost"
+      http_proxy: "http://diablet-lab-gate:3128"
+      https_proxy: "http://diablet-lab-gate:3128"
+      no_proxy: "127.0.0.1,localhost"
+      PREVIEW_URL: "/vnc/vnc.html?autoconnect=true&resize=remote&path=vnc/websockify"
+      API_BASE_URL: "${API_BASE_URL:-https://api.openai.com/v1}"
+      API_KEY: "${API_KEY:-}"
+      MODEL: "${MODEL:-gpt-4o-mini}"
+      CHAT_MAX_STEPS: "${CHAT_MAX_STEPS:-40}"
+      CHAT_MAX_SECONDS: "${CHAT_MAX_SECONDS:-300}"
+      CHAT_MAX_TOKENS: "${CHAT_MAX_TOKENS:-0}"
+      CHAT_MAX_COST_USD: "${CHAT_MAX_COST_USD:-0}"
+      LLM_IDLE_SECONDS: "${LLM_IDLE_SECONDS:-120}"
+      SCOUT_MAX_TIMEOUT_SEC: "${SCOUT_MAX_TIMEOUT_SEC:-900}"
+      PHOENIX_URL: "${PHOENIX_LAB_URL:-}"
+      PHOENIX_PROJECT: "${PHOENIX_LAB_PROJECT:-diablet-lab}"

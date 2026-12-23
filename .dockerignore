@@ -1,0 +1,16 @@
+.git
+docs
+workspace
+projects
+proyectos
+config
+devices.json
+auth.token
+phoenix-data
+eval/.lab
+eval/results
+__pycache__
+*.pyc
+.env
+.env.*
+diablet

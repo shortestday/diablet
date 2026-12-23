@@ -1,0 +1,6 @@
+# Example crontab entry for scheduled Diablet tasks. Adapt paths and schedule.
+# Keep the tasks key and prompt outside the repository.
+SHELL=/bin/sh
+PATH=/usr/bin:/bin
+MAILTO=""
+15 8 * * 1-5 umask 077 && cd "$HOME/.config/diablet" && flock -n cron.lock python3 "/path/to/diablet/scripts/diablet_task.py" --url http://127.0.0.1:8080 --json < task.txt >> results.log 2>&1

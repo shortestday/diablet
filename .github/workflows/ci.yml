@@ -1,0 +1,71 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.24"
+
+      - name: Verify zero external Go dependencies
+        run: |
+          if grep -Eq '^[[:space:]]*require\b' go.mod; then
+            echo "ERROR: go.mod must have zero external dependencies" >&2
+            exit 1
+          fi
+
+      - name: Go vet
+        run: go vet . ./cmd/gate ./cmd/scout
+
+      - name: Go test (race + shuffle)
+        run: go test -count=1 -shuffle=on -race . ./cmd/gate ./cmd/scout
+
+      - name: Static Go builds
+        run: |
+          CGO_ENABLED=0 go build -o /dev/null .
+          CGO_ENABLED=0 go build -o /dev/null ./cmd/gate
+          CGO_ENABLED=0 go build -o /dev/null ./cmd/scout
+
+      - name: Python stdlib script tests
+        run: python3 -m unittest scripts.test_diablet_task scripts.test_workspace_snapshot scripts.test_migrate_v2_workspace scripts.test_isolation
+
+      - name: Shell syntax & Compose config checks
+        run: |
+          for f in install.sh start.sh scripts/verify_isolation.sh eval/lab.sh; do
+            bash -n "$f"
+          done
+          docker compose config -q
+          docker compose -f docker-compose.lab.yml config -q
+
+      - name: Frontend JS syntax check
+        run: |
+          node -e '
+            const fs = require("fs");
+            const html = fs.readFileSync("index.html", "utf8");
+            const m = html.match(/<script>([\s\S]*?)<\/script>/);
+            if (!m) { console.error("No <script> block found"); process.exit(1); }
+            new Function(m[1]);
+          '
+
+  docker-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build diablet-gate image
+        run: docker build -f Dockerfile.gate -t diablet-gate:ci .
+
+      - name: Build diablet image
+        run: docker build -f Dockerfile -t diablet:ci .

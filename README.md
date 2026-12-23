@@ -1,0 +1,249 @@
+# Diablet
+
+**A self-hosted AI coding workspace with zero dependencies.** Give any frontier or local LLM **one universal tool (`bash`)**, **transparent editable JSONL memory**, a **live Chromium browser canvas** you can watch and control from desktop or phone, and a **hardened Docker egress ring**—inspired by **[The Bitter Lesson](http://www.incompleteideas.net/IncIdeas/BitterLesson.html)** (Rich Sutton) and **[Microsoft Research's FreeHand](https://github.com/microsoft/FreeHand)**.
+
+<p align="center">
+  <img src="./docs/screenshot-desktop.png" alt="Diablet split workspace: chat with bash, DIABLET_IMAGE visual verification, and live shared Chromium canvas" width="100%">
+</p>
+
+- **0 backend dependencies:** pure Go standard library (`go.mod` has zero `require` entries).
+- **0 frontend dependencies:** one self-contained `index.html` with native HTML, CSS, JS, SSE, `<dialog>`, and PWA support.
+- **1 universal tool (`bash`):** configurable timeouts (`timeout_seconds`), strict env allowlist (never inherits API keys or master tokens), running as unprivileged `AGENT_UID:AGENT_GID`.
+- **Shared live browser canvas:** TigerVNC (`Xvnc` with dynamic `resize=remote`) + Openbox + Chromium (CDP on `127.0.0.1:9222`) + noVNC behind a pure-Go `/vnc/` reverse proxy (which strips auth headers from the unprivileged graphical stack), plus an authenticated `/preview/<port>/` mini-app viewer for mobile and desktop.
+- **Real vision from `bash` (`DIABLET_IMAGE:`):** printing `DIABLET_IMAGE:/path/to/shot.png` saves the image to `$WORKSPACE/.diablet/media/`, displays a thumbnail + lightbox in the chat, and injects it visually into multimodal models.
+- **Editable working memory & resilient context:** visible chat lives in `$WORKSPACE/.diablet/sessions/<id>.jsonl`; the model's editable working copy lives in `$DIABLET_MEMORY`. Includes `/compact`, automatic emergency rescue on context overflow, and a live Context / Usage / Files / Git / Keys inspector.
+- **Ephemeral subagent (`scout`):** Unix-native subagent CLI (`/usr/local/bin/scout` over `/tmp/diablet-scout.sock`) and HTTP API (`/api/scout`) with best-effort depth-1 recursion guard (`SO_PEERCRED` + `/proc/<pid>/stat`), hard 2-concurrent ceiling, live viewer modal, and dedicated worker model selection.
+- **Any provider, dynamic thinking discovery:** works with OpenAI (Chat Completions, Responses API, and official **Sign in with ChatGPT** OAuth), OpenRouter, Z.ai, `llama-server`, Ollama, vLLM, SGLang, LM Studio, and any OpenAI-compatible server. Automatically discovers reasoning effort levels from `/props`, `/api/show`, and `/models` with automatic reset to `Auto` on incompatible model switches.
+- **Hardened by default (`diablet-gate`):** two-network isolation (`internal: true` for `diablet`), scratch-based anti-SSRF/anti-DNS-rebinding egress proxy blocking LAN/Tailnet/metadata ranges (`ALLOWED_PRIVATE_UPSTREAMS` empty by default), `cap_drop: [ALL]`, `no-new-privileges`, `0700 root:root` `/config` (`0600` secret files), and HMAC-SHA256 cookie auth.
+- **Optional zero-overhead observability:** plug in [Arize Phoenix](https://github.com/Arize-ai/phoenix) over a private, write-only `0700`/`0600` Unix socket (`/run/gate/phoenix.sock`) with zero overhead when disabled.
+
+See [ARCHITECTURE.md](./ARCHITECTURE.md) for the technical specification, [SECURITY.md](./SECURITY.md) for the full threat model, and [BENCHMARKS.md](./BENCHMARKS.md) for measured SOTA, KV-cache, context-rescue, and subagent results.
+
+---
+
+## Quick Start (Local, no `sudo`)
+
+Requires Docker with Docker Compose v2 (`docker compose`) and Python 3 or `realpath -m` to validate mount paths. Seeding `/help` requires Python 3.
+
+```bash
+git clone https://github.com/shortestday/diablet.git
+cd diablet
+./install.sh
+```
+
+`./install.sh` automatically:
+1. Creates `.env` from `.env.example` with your `UID:GID` and a loopback port (default `8080`). Flags (`--port`, `--workspace`, `--config`, `--projects`) override exported settings, which override `.env`. The installer passes the validated, non-overlapping absolute paths to Compose. Only explicit flags persist overrides in `.env`.
+2. Creates your host workspace, config (`0700`), and projects directories, and on a fresh workspace seeds an optional `/help` command (0 fixed tokens in the system prompt) backed by read-only `/app/docs/`.
+3. Builds and starts `diablet` + `diablet-gate` bound strictly to `127.0.0.1`.
+4. Prints the exact local URL and your auto-generated master key.
+
+Open the **Local URL** printed by `./install.sh` (typically `http://127.0.0.1:8080`), unlock with the master key, and click the gear icon (**Models**) to configure your provider(s) or connect **Sign in with ChatGPT (OAuth)**. You can also type `/help <question>` to ask your model about Diablet using the container's local `/app/docs/`.
+
+> **Re-reading or rotating the master key**
+>
+> The master key (`/config/auth.token`) **never expires**; browser sessions use a **90-day** `HttpOnly` HMAC cookie (`diablet_session`). When a browser cookie expires, simply re-unlock with your existing master key. Rotate the master key anytime to immediately revoke all active browser cookies and device keys (your chats, workspace, models, and ChatGPT OAuth stay intact):
+>
+> ```bash
+> # Read current master key (no sudo required)
+> docker exec diablet cat /config/auth.token
+>
+> # Rotate master key (invalidates existing cookies and device keys)
+> # Clear DIABLET_AUTH_TOKEN in .env and remove any shell override first.
+> unset DIABLET_AUTH_TOKEN
+> docker exec diablet python3 -c 'import secrets, pathlib; pathlib.Path("/config/auth.token").write_text(secrets.token_hex(32) + "\n")' &&
+>   docker compose up -d --force-recreate diablet &&
+>   docker exec diablet cat /config/auth.token
+> ```
+
+---
+
+## Server Deployment (Tailscale HTTPS + Mobile PWA)
+
+Diablet always binds to `127.0.0.1` (never `0.0.0.0`) with `restart: unless-stopped`. To access it securely from your laptop and phone with automatic TLS certificates and zero open public ports:
+
+```bash
+# Standard HTTPS (:443 on your Tailnet)
+tailscale serve --bg http://127.0.0.1:8080
+
+# Or on a dedicated HTTPS port if :443 is already in use
+tailscale serve --bg --https=8445 http://127.0.0.1:8080
+```
+
+### Connecting Local LLM Servers (llama-server, Ollama, vLLM, LM Studio)
+
+Because `diablet` runs on an isolated `internal: true` Docker network, private LAN and Tailscale IPs are blocked with `HTTP 403` by default. To allow a specific local inference server, add its exact `host:port` to `ALLOWED_PRIVATE_UPSTREAMS` in `.env` and recreate `diablet-gate`:
+
+```bash
+# Example: Ollama on the Docker host or llama-server/vLLM over Tailscale
+ALLOWED_PRIVATE_UPSTREAMS=host.docker.internal:11434,100.64.0.10:8001
+docker compose up -d diablet-gate
+```
+
+### Install as a Desktop / Mobile App (PWA)
+
+Open your Tailscale HTTPS URL (or `http://127.0.0.1:8080`):
+- **Chrome / Brave / Edge:** click the install icon in the address bar.
+- **Safari (iOS / macOS):** *Share → Add to Home Screen / Add to Dock*.
+
+On screens `<= 860px`, Diablet starts directly in chat view with full-screen Chat ↔ Canvas switching, optional browser notifications while connected, and server-side turn persistence even if you lock your phone or close the tab.
+
+<p align="center">
+  <img src="./docs/screenshot-mobile.png" alt="Diablet mobile PWA view" width="300">
+</p>
+
+---
+
+## Security & Threat Model
+
+Diablet uses **deterministic OS and network isolation** instead of per-command confirmation prompts:
+
+- **What it protects:** `/config` (`auth.token`, `models.json`, `devices.json`) is `root:root 0700` (`0600` files) and unreachable from `bash` or Chromium; the `/vnc/` proxy strips auth headers before reaching `websockify`; `diablet` runs on an `internal: true` Docker network behind `diablet-gate` (`scratch`, `read_only`, `65534:65534`), blocking RFC 1918 LAN, Tailscale/CGNAT (`100.64.0.0/10`), loopback, cloud metadata (`169.254.0.0/16`), and DNS rebinding with `HTTP 403`. *(Bind host services to `127.0.0.1` so they do not listen on Docker bridge gateway IPs.)* Verify anytime with `./scripts/verify_isolation.sh`.
+- **What it does NOT protect against (know the boundaries):**
+  - The agent runs **autonomous `bash` with public Internet egress**—prompt injection from untrusted repos or websites can read/modify anything mounted in `/workspace` or `/projects` or send it to a public server.
+  - **Never mount `$HOME`, `~/.ssh`, `~/.aws`, or secret folders** into `PROJECTS_HOST_DIR` (`/projects`), and always use dedicated directories for `WORKSPACE_HOST_DIR` and `CONFIG_HOST_DIR` (if placed inside this repo under custom names, ensure they are excluded from Git and `.dockerignore`).
+  - **Do not sign into personal accounts** inside the shared Chromium canvas (`/workspace/.diablet/chromium` is readable by `bash`).
+  - **Single-operator sandbox, not multi-tenant or a malware VM:** all `bash` commands share one `AGENT_UID` inside a Docker container sharing the host kernel.
+
+Read [SECURITY.md](./SECURITY.md) for the complete threat model and private vulnerability reporting instructions.
+
+---
+
+## Core Concepts & Workflows
+
+### Projects, Parallel Sessions, Queue & Live Intervention
+- **Real project repos without clutter:** mount your repositories via `PROJECTS_HOST_DIR` → `/projects`. `bash` runs in `$PROJECT_DIR`, automatically injects project `AGENTS.md` / `DIABLET.md` (up to 16 KiB each), and never writes Diablet metadata into your repos.
+- **Up to 3 concurrent sessions:** run independent turns in parallel with per-session `STOP` (`SIGKILL` to the process group), FIFO message queuing, and live **Intervene** (inject a steering message before the next step without stopping the current command).
+- **Normal vs Intense mode & Thinking dial:** toggle `Normal` (`prompt.txt`) or `Intense` (`prompt-b.txt`) per session, and choose reasoning effort dynamically discovered from the active model (`Auto` omits the field so opaque endpoints like vLLM, SGLang, or Z.ai always work cleanly).
+- **Fork, Search (`Ctrl+K`), Export/Import & Git Checkpoints:** fork at any message (optionally into a fresh Git worktree), search active and archived sessions, export/import portable JSON bundles, and save/undo per-file Git checkpoints in **Ctx → Git**.
+
+### Emergent `.toolbox/` & Markdown `/commands`
+- Reusable scripts built by the agent live in `$WORKSPACE/.toolbox/` (e.g., a zero-dependency CDP helper). If `$WORKSPACE/.toolbox/INDEX.md` exists, Diablet safely injects up to 4 KiB (`O_NOFOLLOW`) into the system prompt so every model immediately knows what tools already exist.
+- Operator shortcuts live in `$WORKSPACE/.toolbox/commands/<name>.md` (0 fixed tokens in the system prompt). Typing `/name [args]` expands the template into your user message; a discreet `/` menu lists available commands.
+
+### Ephemeral Subagent (`scout`)
+Delegate heavy log triage, multi-file reading, or focused analysis without polluting main session context:
+
+```bash
+# Inside Diablet's bash tool:
+cat app.log | scout "summarize the root cause of all 5xx errors"
+scout --model glm-5.3-flash --project /projects/myapp --max-steps 8 "map all HTTP routes"
+```
+
+- Prints **only** the synthesized answer to `stdout` (errors to `stderr`).
+- Hard limits: max 2 concurrent runs (`429`), max 15 steps, 300s default / 900s max timeout (configurable via `SCOUT_MAX_TIMEOUT_SEC` up to 3600s for slower local models), best-effort depth-1 recursion guard (`SO_PEERCRED`), and live **Subagents** viewer modal with `STOP`.
+- Configure a dedicated cheaper worker model in **Models → Scout Model** (see [BENCHMARKS.md](./BENCHMARKS.md) for measured `-30%` to `-55%` cost savings).
+
+### Scoped Device Keys, Task Bridge & Optional Cron
+In **Ctx → Keys**, mint revocable per-project keys without exposing model inventory or admin endpoints (note: Diablet is a single-operator sandbox—all `bash` commands share the same unprivileged `AGENT_UID` execution domain; use separate instances/volumes for mutually untrusted trust domains):
+- **`chat` scope:** create/read own sessions, upload files, chat, and stop own runs (supports lightweight hardware/CLI clients).
+- **`tasks` scope:** async `POST /api/tasks` over `scout` via the zero-dependency Python CLI:
+
+```bash
+printf '%s\n' 'Summarize recent git changes' | python3 scripts/diablet_task.py --url http://127.0.0.1:8080
+```
+
+See [scripts/diablet.crontab.example](./scripts/diablet.crontab.example) for an `flock`-guarded cron template.
+
+### Optional Arize Phoenix Observability
+When `PHOENIX_URL` is empty, `tracer.go` is a pure no-op. To inspect spans, token counts, and KV-cache hit rates:
+
+```bash
+# Enable (UI at http://127.0.0.1:6006, private write-only Unix socket for Diablet)
+PHOENIX_URL=unix:///run/gate/phoenix.sock PHOENIX_PROJECT=diablet \
+  docker compose --profile observability up -d
+
+# Disable and return to zero overhead
+docker compose --profile observability stop phoenix
+PHOENIX_URL= docker compose up -d diablet
+```
+
+> **Privacy note:** when enabled, Phoenix persists full prompts, `bash` commands, and tool outputs in `./phoenix-data` and serves its UI on `127.0.0.1:6006` with `PHOENIX_ENABLE_AUTH=false`. Keep port `6006` loopback-only and treat `./phoenix-data` as sensitive.
+
+---
+
+## Local Development (without Docker)
+
+> **Warning:** running `go run .` directly on the host provides **no container, UID, or network isolation**—`bash` executes with your host user's permissions, and `DIABLET_DEV_NO_AUTH=1` disables authentication. Use this only for local development on trusted test directories.
+
+Requires Go 1.22+.
+
+```bash
+export API_BASE_URL="https://api.openai.com/v1"
+export API_KEY="sk-..."
+export MODEL="gpt-4o-mini"
+export WORKSPACE_DIR="/tmp/diablet-dev/workspace"
+export MODELS_FILE="/tmp/diablet-dev/models.json"
+export SCOUT_SOCK="/tmp/diablet-dev/scout.sock"
+export DIABLET_DEV_NO_AUTH=1   # local dev only, when no auth.token exists
+
+go run .
+```
+
+---
+
+## Environment Variables
+
+| Variable | Default | Description |
+| :--- | :--- | :--- |
+| `DIABLET_PORT` | `8080` | Loopback port on `127.0.0.1` exposed by `diablet-gate` |
+| `DIABLET_AUTH_TOKEN` | *(auto-generated)* | Optional initial master key (stored in `/config/auth.token` `0600`) |
+| `ALLOWED_PRIVATE_UPSTREAMS` | *(empty)* | Comma-separated `host:port` allowlist through `diablet-gate:3128` for local LLMs |
+| `WORKSPACE_HOST_DIR` | `./workspace` | Host directory mounted at `/workspace` inside Docker |
+| `CONFIG_HOST_DIR` | `./config` | Host directory (`0700`) mounted at `/config` for secrets & inventory |
+| `PROJECTS_HOST_DIR` | `./projects` | Host directory mounted at `/projects` inside Docker (never mount `$HOME`) |
+| `AGENT_UID` / `AGENT_GID` | `1000` / `1000` | UID/GID for `bash`, Chromium, Xvnc, and websockify |
+| `MEM_LIMIT` / `CPU_LIMIT` | `4g` / `2.0` | Docker container memory and CPU limits (`pids_limit: 256`) |
+| `API_BASE_URL` / `API_KEY` / `MODEL` | OpenAI / *(empty)* / `gpt-4o-mini` | Initial seed profile if `/config/models.json` does not exist yet |
+| `CHAT_MAX_STEPS` | `100` | Max steps per turn or continuation (`1..10000`) |
+| `CHAT_MAX_SECONDS` | `0` | Optional wall-clock limit per turn (`0` disables) |
+| `CHAT_MAX_TOKENS` | `0` | Optional token budget per turn (`0` disables) |
+| `CHAT_MAX_COST_USD` | `0` | Optional estimated USD cost cap per turn (`0` disables) |
+| `LLM_IDLE_SECONDS` | `120` | Stream idle timeout per LLM call |
+| `SCOUT_MAX_TIMEOUT_SEC` | `900` | Max timeout in seconds for `scout` runs (hard cap `3600`, useful for local models) |
+| `PROMPT_HOST_FILE` | `./prompt.txt` | Optional custom Normal-mode prompt mounted read-only at `/app/prompt.txt` |
+| `PHOENIX_URL` / `PHOENIX_PROJECT` | *(empty)* / `diablet` | Optional Arize Phoenix ingest (`unix:///run/gate/phoenix.sock`) |
+| `DIABLET_DEV_NO_AUTH` | *(empty)* | Local non-Docker dev only: `1` disables auth when no `auth.token` exists |
+
+---
+
+## Testing, Isolation Audit & Benchmarks
+
+```bash
+# Go unit + E2E suite with race detector (0 dependencies)
+go vet . ./cmd/gate ./cmd/scout
+go test -count=1 -shuffle=on -race . ./cmd/gate ./cmd/scout
+
+# Python stdlib tests for scripts and isolation
+python3 -m unittest scripts.test_diablet_task scripts.test_workspace_snapshot scripts.test_migrate_v2_workspace scripts.test_isolation
+
+# Live container isolation audit (9 checks, read-only)
+./scripts/verify_isolation.sh
+```
+
+### Benchmark Highlights
+
+| Evaluation | Result |
+| :--- | :--- |
+| **6-task blind SOTA suite (`eval/suite_sota.py`)** | **6/6 PASS** · `306k` prompt tokens vs `654k–1.14M` in multi-tool harnesses (`-18%` to `-43%` cost) |
+| **OpenAI Responses API KV-cache affinity (`gpt-6.3-astra`)** | **91.9–93.1% hit rate** per follow-up step (`4/4` hits, `0` misses; up from `3.5%`) |
+| **Context overflow emergency rescue (14k hard cap)** | **24/24 facts retained** vs `0/24` deadlock baseline (`-91%` tokens per rescue) |
+| **`scout` delegation to cheap model (`168.6 KB` semantic corpus)** | **16/16 PASS** · `-53.6%` to `-81.0%` parent peak context · `-29.7%` to `-55.5%` total cost |
+
+Full methodology and reproducible commands: [BENCHMARKS.md](./BENCHMARKS.md).
+
+---
+
+## Upgrading from v1 (Spanish paths)
+
+If you have an existing v1 workspace (`.recamara/`, `.sistema/`, `adjuntos/`, `proyecto/`, `oneshot_*`), run the idempotent stdlib migrator (supports `--dry-run`) before starting v2:
+
+```bash
+python3 scripts/migrate_v2_workspace.py --workspace ./workspace --config ./config --dry-run
+python3 scripts/migrate_v2_workspace.py --workspace ./workspace --config ./config
+```
+
+## Contributing, Credits & License
+
+- **Contributing:** bug fixes and security hardening PRs are welcome; please open an Issue before proposing new features so we keep all changes aligned with our 4 hard invariants and *The Bitter Lesson*. See [CONTRIBUTING.md](./CONTRIBUTING.md) and [SECURITY.md](./SECURITY.md).
+- **Architectural inspiration:** **[The Bitter Lesson](http://www.incompleteideas.net/IncIdeas/BitterLesson.html)** by Rich Sutton and **[FreeHand](https://github.com/microsoft/FreeHand)** by Microsoft Research.
+- **License:** [MIT License](./LICENSE).

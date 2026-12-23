@@ -1,0 +1,23 @@
+[
+  {
+    "id": "t1_bug_hunt",
+    "title": "Subtle off-by-one bug diagnosis in Python",
+    "description": "Creates a temporary file with an off-by-one bug and requires diagnosis with file, line, and runnable repro.",
+    "prompt": "First create a temporary directory /tmp/diablet-eval-t1 with the following file bug.py:\n```python\ndef chunk_sum(items, size):\n    out = []\n    for i in range(0, len(items) - 1, size):\n        out.append(sum(items[i:i+size]))\n    return out\n```\nWithout modifying bug.py, identify the exact bug (file and line), prove it by running a minimal failing test case via bash, and state the exact one-line fix. Reply in at most 5 lines.",
+    "expected_substrings": ["bug.py", "len(items)", "range("]
+  },
+  {
+    "id": "t2_large_log_triage",
+    "title": "Large log triage >120 KB (output clipping + optional scout)",
+    "description": "Generates a synthetic ~140 KB log with 3 computed CRITICAL errors to test bounded reading and large-output handling.",
+    "prompt": "Using Python, generate a synthetic 3000-line (~140 KB) log file at /tmp/diablet-eval-t2/app.log where regular lines are 45-char INFO entries and lines 120, 1450, and 2890 (1-indexed) are CRITICAL lines containing the computed error code `f'ERR_{line}_{(line * 7919) % 100000:05d}'`. Then inspect the generated file to report the 3 exact computed error codes with their line numbers, and clean up /tmp/diablet-eval-t2 when finished.",
+    "expected_substrings": ["ERR_120_50280", "ERR_1450_82550", "ERR_2890_85910"]
+  },
+  {
+    "id": "t3_fix_and_verify",
+    "title": "Multi-step fix with unittest verification",
+    "description": "Creates a module with 2 failing tests in /tmp/diablet-eval-t3, fixes the code, and verifies unittest passes 100%.",
+    "prompt": "Create /tmp/diablet-eval-t3 with calc.py (`def safe_div(a, b): return a / b` and `def parse_csv_ints(s): return [int(x) for x in s.split(',')]`) and test_calc.py checking that safe_div(10, 0) returns None and parse_csv_ints(' 1, , 2 ,3 ') returns [1, 2, 3]. Run unittest to confirm failure, fix calc.py, re-run unittest until it passes 100%, and clean up /tmp/diablet-eval-t3. Include the final unittest output.",
+    "expected_substrings": ["OK"]
+  }
+]

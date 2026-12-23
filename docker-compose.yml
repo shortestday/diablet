@@ -1,0 +1,118 @@
+networks:
+  diablet_egress:
+    driver: bridge
+  diablet_isolated:
+    internal: true
+
+volumes:
+  gate_ipc:
+
+services:
+  diablet-gate:
+    build:
+      context: .
+      dockerfile: Dockerfile.gate
+    container_name: diablet-gate
+    restart: unless-stopped
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      - "127.0.0.1:${DIABLET_PORT:-${PORT:-8080}}:8080"
+    volumes:
+      - gate_ipc:/run/gate
+    environment:
+      GATE_INGRESS_ADDR: ":8080"
+      GATE_EGRESS_ADDR: ":3128"
+      UPSTREAM_URL: "http://diablet:8080"
+      ALLOWED_PRIVATE_UPSTREAMS: "${ALLOWED_PRIVATE_UPSTREAMS:-}"
+      PHOENIX_SOCK_PATH: "/run/gate/phoenix.sock"
+      PHOENIX_UPSTREAM_URL: "${PHOENIX_UPSTREAM_URL:-http://phoenix:6006}"
+    networks:
+      - diablet_egress
+      - diablet_isolated
+    depends_on:
+      - diablet
+
+  diablet:
+    build: .
+    container_name: diablet
+    restart: unless-stopped
+    init: true
+    shm_size: '1gb'
+    pids_limit: 256
+    mem_limit: ${MEM_LIMIT:-4g}
+    cpus: ${CPU_LIMIT:-2.0}
+    dns_search:
+      - "."
+    cap_drop:
+      - ALL
+    cap_add:
+      - SETUID
+      - SETGID
+      - CHOWN
+      - FOWNER
+      - DAC_OVERRIDE
+      - KILL
+    security_opt:
+      - no-new-privileges:true
+    volumes:
+      - ${WORKSPACE_HOST_DIR:-./workspace}:/workspace
+      - ${CONFIG_HOST_DIR:-./config}:/config
+      - ${PROJECTS_HOST_DIR:-./projects}:/projects
+      - ${PROMPT_HOST_FILE:-./prompt.txt}:/app/prompt.txt:ro
+      - ./prompt-b.txt:/app/prompt-b.txt:ro
+      - gate_ipc:/run/gate
+    networks:
+      - diablet_isolated
+    environment:
+      HOST: "0.0.0.0"
+      PORT: "8080"
+      WORKSPACE_DIR: "/workspace"
+      PROJECTS_DIR: "/projects"
+      MODELS_FILE: "${MODELS_FILE:-/config/models.json}"
+      AUTH_TOKEN_FILE: "${AUTH_TOKEN_FILE:-/config/auth.token}"
+      DIABLET_AUTH_TOKEN: "${DIABLET_AUTH_TOKEN:-}"
+      AGENT_UID: "${AGENT_UID:-1000}"
+      AGENT_GID: "${AGENT_GID:-1000}"
+      VNC_TARGET: "http://127.0.0.1:6080"
+      HTTP_PROXY: "http://diablet-gate:3128"
+      HTTPS_PROXY: "http://diablet-gate:3128"
+      NO_PROXY: "127.0.0.1,localhost"
+      http_proxy: "http://diablet-gate:3128"
+      https_proxy: "http://diablet-gate:3128"
+      no_proxy: "127.0.0.1,localhost"
+      API_BASE_URL: "${API_BASE_URL:-https://api.openai.com/v1}"
+      API_KEY: "${API_KEY:-}"
+      MODEL: "${MODEL:-gpt-4o-mini}"
+      PREVIEW_URL: "${PREVIEW_URL:-/vnc/vnc.html?autoconnect=true&resize=remote&path=vnc/websockify}"
+      CHAT_MAX_STEPS: "${CHAT_MAX_STEPS:-100}"
+      CHAT_MAX_SECONDS: "${CHAT_MAX_SECONDS:-0}"
+      CHAT_MAX_TOKENS: "${CHAT_MAX_TOKENS:-0}"
+      CHAT_MAX_COST_USD: "${CHAT_MAX_COST_USD:-0}"
+      LLM_IDLE_SECONDS: "${LLM_IDLE_SECONDS:-120}"
+      SCOUT_MAX_TIMEOUT_SEC: "${SCOUT_MAX_TIMEOUT_SEC:-900}"
+      PRICE_INPUT_PER_1M: "${PRICE_INPUT_PER_1M:-}"
+      PRICE_OUTPUT_PER_1M: "${PRICE_OUTPUT_PER_1M:-}"
+      PHOENIX_URL: "${PHOENIX_URL:-}"
+      PHOENIX_PROJECT: "${PHOENIX_PROJECT:-diablet}"
+
+  phoenix:
+    image: arizephoenix/phoenix:latest
+    container_name: diablet-phoenix
+    profiles:
+      - observability
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${PHOENIX_PORT:-6006}:6006"
+    environment:
+      PHOENIX_WORKING_DIR: "/phoenix-data"
+      PHOENIX_ENABLE_AUTH: "false"
+    volumes:
+      - ./phoenix-data:/phoenix-data
+    networks:
+      - diablet_egress

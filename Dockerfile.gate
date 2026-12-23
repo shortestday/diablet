@@ -1,0 +1,21 @@
+# Stage 1: build minimal gateway in pure Go (0 external deps)
+FROM golang:1.24-bookworm AS builder
+
+WORKDIR /src
+COPY go.mod ./
+COPY cmd/gate ./cmd/gate
+RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/diablet-gate ./cmd/gate \
+    && mkdir -m 0700 /gate-ipc && chown 65534:65534 /gate-ipc
+
+# Stage 2: scratch image without shell or libc (read-only + nobody 65534:65534)
+FROM scratch
+
+COPY --from=builder /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/
+COPY --from=builder /out/diablet-gate /diablet-gate
+COPY --from=builder --chown=65534:65534 /gate-ipc /run/gate
+
+USER 65534:65534
+
+EXPOSE 8080 3128
+
+ENTRYPOINT ["/diablet-gate"]
