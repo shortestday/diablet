@@ -25,7 +25,7 @@ Read this threat model carefully before deploying Diablet.
 4. **Symlink / TOCTOU escapes & container privilege escalation:**
    - Protected parents (`/workspace`, `.diablet`, `sessions/`, `sessions/state/` `0700`, `scouts/`) are `root:root`; only explicit leaf directories are delegated to `agent`.
    - Reads of `AGENTS.md`, `DIABLET.md`, `.toolbox/INDEX.md`, `.toolbox/commands/*.md`, and `.diablet/media/*` use component-wise `openat` with `O_NOFOLLOW|O_NONBLOCK` and regular-file/readability checks.
-   - `cap_drop: [ALL]` (with minimal `cap_add` for privilege drop), `no-new-privileges:true`, `init: true`, `pids_limit: 256`, memory and CPU caps.
+   - `cap_drop: [ALL]` (with minimal `cap_add` for privilege drop), `no-new-privileges:true`, `init: true`, `pids_limit: 512`, memory and CPU caps.
    - Optional Arize Phoenix observability uses a private write-only Unix socket (`/run/gate/phoenix.sock`, `0700`/`0600` owned by `65534:65534`) that accepts only `POST /v1/projects/<name>/spans`.
 
 Verify all 9 isolation invariants on any running instance with:

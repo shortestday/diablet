@@ -44,7 +44,7 @@ services:
     restart: unless-stopped
     init: true
     shm_size: '1gb'
-    pids_limit: 256
+    pids_limit: ${PIDS_LIMIT:-512}
     mem_limit: ${MEM_LIMIT:-4g}
     cpus: ${CPU_LIMIT:-2.0}
     dns_search:

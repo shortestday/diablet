@@ -214,7 +214,7 @@ go run .
 | `CONFIG_HOST_DIR` | `./config` | Host directory (`0700`) mounted at `/config` for secrets & inventory |
 | `PROJECTS_HOST_DIR` | `./projects` | Host directory mounted at `/projects` inside Docker (never mount `$HOME`) |
 | `AGENT_UID` / `AGENT_GID` | `1000` / `1000` | UID/GID for `bash`, Chromium, Xvnc, and websockify |
-| `MEM_LIMIT` / `CPU_LIMIT` | `4g` / `2.0` | Docker container memory and CPU limits (`pids_limit: 256`) |
+| `MEM_LIMIT` / `CPU_LIMIT` / `PIDS_LIMIT` | `4g` / `2.0` / `512` | Docker container memory, CPU, and process/thread limits |
 | `API_BASE_URL` / `API_KEY` / `MODEL` | OpenAI / *(empty)* / `gpt-4o-mini` | Initial seed profile if `/config/models.json` does not exist yet |
 | `CHAT_MAX_STEPS` | `100` | Max steps per turn or continuation (`1..10000`) |
 | `CHAT_MAX_SECONDS` | `0` | Optional wall-clock limit per turn (`0` disables) |
