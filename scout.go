@@ -56,6 +56,7 @@ type scoutRequest struct {
 	parentProfile *ModelProfile // Local socket only, never decoded from JSON.
 	Prompt        string        `json:"prompt"`
 	Model         string        `json:"model,omitempty"`
+	ThinkingLevel string        `json:"thinking_level,omitempty"`
 	ProjectPath   string        `json:"project_path,omitempty"`
 	MaxSteps      int           `json:"max_steps,omitempty"`
 	TimeoutSec    int           `json:"timeout_sec,omitempty"`
@@ -995,6 +996,7 @@ func (s *Server) executeScout(parentCtx context.Context, req scoutRequest, paren
 	if err != nil {
 		return scoutResponse{}, http.StatusBadRequest, err
 	}
+	scoutThinking := s.resolveScoutThinking(req.ThinkingLevel, profile)
 	projectPath, err := s.resolveScoutProjectPath(req.ProjectPath)
 	if err != nil {
 		return scoutResponse{}, http.StatusBadRequest, err
@@ -1204,11 +1206,11 @@ func (s *Server) executeScout(parentCtx context.Context, req scoutRequest, paren
 		usage.DurationMS = time.Since(run.StartedAt).Milliseconds()
 		meterMessages(apiMsgs, step, chatLimits{Steps: maxSteps, Duration: time.Duration(timeoutSec) * time.Second}, usage)
 		llmStart := time.Now()
-		res, callErr := s.callLLMStream(runCtx, profile, apiMsgs, step, "", false, nil, nil)
+		res, callErr := s.callLLMStream(runCtx, profile, apiMsgs, step, scoutThinking, false, nil, nil)
 		if callErr != nil && !errors.Is(callErr, context.Canceled) && !errors.Is(callErr, context.DeadlineExceeded) {
 			var httpErr *apiHTTPError
 			if errors.As(callErr, &httpErr) && (httpErr.StatusCode == http.StatusBadRequest || httpErr.StatusCode == http.StatusUnprocessableEntity) {
-				res, callErr = s.callLLMStream(runCtx, profile, apiMsgs, step, "", true, nil, nil)
+				res, callErr = s.callLLMStream(runCtx, profile, apiMsgs, step, scoutThinking, true, nil, nil)
 			}
 		}
 		llmEnd := time.Now()
@@ -1381,6 +1383,24 @@ func (s *Server) executeScout(parentCtx context.Context, req scoutRequest, paren
 	}, http.StatusOK, nil
 }
 
+func (s *Server) resolveScoutThinking(requested string, profile ModelProfile) string {
+	raw := strings.TrimSpace(requested)
+	if raw != "" {
+		lvl := normalizeThinkingLevel(raw)
+		if lvl != "" && profile.SupportsThinkingLevel(lvl) {
+			return lvl
+		}
+		return ""
+	}
+	s.modelsMu.RLock()
+	def := normalizeThinkingLevel(s.inventory.ScoutThinkingLevel)
+	s.modelsMu.RUnlock()
+	if def != "" && profile.SupportsThinkingLevel(def) {
+		return def
+	}
+	return ""
+}
+
 func (s *Server) handleModelsScout(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "use POST"})
@@ -1395,9 +1415,17 @@ func (s *Server) handleModelsScout(w http.ResponseWriter, r *http.Request) {
 	modID := strings.TrimSpace(req.Model)
 
 	s.modelsMu.Lock()
+	var targetProfile *ModelProfile
 	if profID == "" {
 		s.inventory.ScoutProfileID = ""
 		s.inventory.ScoutModel = ""
+		for i := range s.inventory.Models {
+			if s.inventory.Models[i].ID == s.inventory.ActiveID {
+				cp := s.inventory.Models[i]
+				targetProfile = &cp
+				break
+			}
+		}
 	} else {
 		var found *ModelProfile
 		for i := range s.inventory.Models {
@@ -1417,6 +1445,14 @@ func (s *Server) handleModelsScout(w http.ResponseWriter, r *http.Request) {
 		} else {
 			s.inventory.ScoutModel = found.Model
 		}
+		cp := found.withModel(s.inventory.ScoutModel)
+		targetProfile = &cp
+	}
+	if req.ThinkingLevel != nil {
+		s.inventory.ScoutThinkingLevel = normalizeThinkingLevel(*req.ThinkingLevel)
+	}
+	if targetProfile != nil && s.inventory.ScoutThinkingLevel != "" && !targetProfile.SupportsThinkingLevel(s.inventory.ScoutThinkingLevel) {
+		s.inventory.ScoutThinkingLevel = ""
 	}
 	if err := s.saveModelsLocked(); err != nil {
 		s.modelsMu.Unlock()
@@ -1426,14 +1462,16 @@ func (s *Server) handleModelsScout(w http.ResponseWriter, r *http.Request) {
 	activeID, models, favs := s.publicInventoryLocked()
 	scoutProfID := s.inventory.ScoutProfileID
 	scoutMod := s.inventory.ScoutModel
+	scoutThink := normalizeThinkingLevel(s.inventory.ScoutThinkingLevel)
 	s.modelsMu.Unlock()
 
 	writeJSON(w, http.StatusOK, map[string]any{
-		"active_id":        activeID,
-		"scout_profile_id": scoutProfID,
-		"scout_model":      scoutMod,
-		"models":           models,
-		"favorites":        favs,
+		"active_id":            activeID,
+		"scout_profile_id":     scoutProfID,
+		"scout_model":          scoutMod,
+		"scout_thinking_level": scoutThink,
+		"models":               models,
+		"favorites":            favs,
 	})
 }
 

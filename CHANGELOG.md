@@ -4,6 +4,15 @@ All notable changes to Diablet are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/).
 
+## [2.0.2] - 2026-12-26
+
+### Added
+- Optional per-provider **Default thinking for new sessions** (`default_thinking_level`, default `Auto`) in Model Inventory (`models.json` + UI) so operators can set a preferred reasoning effort per provider without breaking non-thinking models.
+- Optional **Scout thinking level** (`scout_thinking_level`, default `Auto`) next to **Scout Model** in Model Inventory, with automatic reset to `Auto` on incompatible model switches, plus `--thinking` / `-t` flag in `/usr/local/bin/scout` (and fixed short flags `-m`/`-p`/`-t`).
+
+### Changed
+- Raised default container `pids_limit` from `256` to `512` (configurable via `PIDS_LIMIT`) in `docker-compose.yml` and `docker-compose.lab.yml` so Chromium + parallel builds/tests (e.g. `go test -race`) do not exhaust thread limits.
+
 ## [2.0.1] - 2026-12-26
 
 ### Added
@@ -23,5 +32,6 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - OpenAI Chat Completions and native Responses API transports (KV-cache optimized), official **Sign in with ChatGPT** OAuth 2.0 PKCE, and dynamic thinking level discovery (`/props`, `/api/show`, `/models`) with automatic reset to `Auto`.
 - Defense-in-depth `diablet-gate` sidecar (`scratch`, read-only, anti-SSRF/anti-DNS-rebinding egress proxy, `internal: true` isolated network), scoped device keys (`/api/devices`), async `/api/tasks`, Git checkpoints/undo/worktrees, `.toolbox/INDEX.md` + `/commands`, and optional Arize Phoenix tracing over a private write-only Unix socket.
 
+[2.0.2]: https://github.com/shortestday/diablet/compare/v2.0.1...v2.0.2
 [2.0.1]: https://github.com/shortestday/diablet/compare/v2.0.0...v2.0.1
 [2.0.0]: https://github.com/shortestday/diablet/releases/tag/v2.0.0

@@ -225,6 +225,7 @@ type ModelProfile struct {
 	AvailableModels      []DiscoveredModel `json:"available_models,omitempty"`
 	InputCostPer1M       *float64          `json:"input_cost_per_1m,omitempty"`
 	OutputCostPer1M      *float64          `json:"output_cost_per_1m,omitempty"`
+	DefaultThinkingLevel string            `json:"default_thinking_level,omitempty"`
 }
 
 // VisionEnabled devuelve true si el perfil admite imágenes (por defecto true si no está definido).
@@ -245,31 +246,33 @@ func (m ModelProfile) ContextWindowTokens() int {
 
 // PublicModelProfile es la vista segura enviada al navegador (nunca expone api_key).
 type PublicModelProfile struct {
-	ID              string            `json:"id"`
-	Name            string            `json:"name"`
-	BaseURL         string            `json:"base_url"`
-	Model           string            `json:"model"`
-	APIStyle        string            `json:"api_style,omitempty"`
-	AuthMode        string            `json:"auth_mode,omitempty"`
-	HasAPIKey       bool              `json:"has_api_key"`
-	OAuthConnected  bool              `json:"oauth_connected,omitempty"`
-	OAuthAccount    string            `json:"oauth_account,omitempty"`
-	OAuthExpiresAt  int64             `json:"oauth_expires_at,omitempty"`
-	OAuthScope      string            `json:"oauth_scope,omitempty"`
-	Vision          bool              `json:"vision"`
-	ContextWindow   int               `json:"context_window"`
-	AvailableModels []DiscoveredModel `json:"available_models,omitempty"`
-	InputCostPer1M  *float64          `json:"input_cost_per_1m,omitempty"`
-	OutputCostPer1M *float64          `json:"output_cost_per_1m,omitempty"`
+	ID                   string            `json:"id"`
+	Name                 string            `json:"name"`
+	BaseURL              string            `json:"base_url"`
+	Model                string            `json:"model"`
+	APIStyle             string            `json:"api_style,omitempty"`
+	AuthMode             string            `json:"auth_mode,omitempty"`
+	HasAPIKey            bool              `json:"has_api_key"`
+	OAuthConnected       bool              `json:"oauth_connected,omitempty"`
+	OAuthAccount         string            `json:"oauth_account,omitempty"`
+	OAuthExpiresAt       int64             `json:"oauth_expires_at,omitempty"`
+	OAuthScope           string            `json:"oauth_scope,omitempty"`
+	Vision               bool              `json:"vision"`
+	ContextWindow        int               `json:"context_window"`
+	AvailableModels      []DiscoveredModel `json:"available_models,omitempty"`
+	InputCostPer1M       *float64          `json:"input_cost_per_1m,omitempty"`
+	OutputCostPer1M      *float64          `json:"output_cost_per_1m,omitempty"`
+	DefaultThinkingLevel string            `json:"default_thinking_level,omitempty"`
 }
 
 // ModelsInventory stores the persistent provider/model inventory, active profile, and favorites.
 type ModelsInventory struct {
-	ActiveID       string         `json:"active_id"`
-	ScoutProfileID string         `json:"scout_profile_id,omitempty"`
-	ScoutModel     string         `json:"scout_model,omitempty"`
-	Models         []ModelProfile `json:"models"`
-	Favorites      []string       `json:"favorites,omitempty"` // "<provider_id>::<model_id>" entries
+	ActiveID           string         `json:"active_id"`
+	ScoutProfileID     string         `json:"scout_profile_id,omitempty"`
+	ScoutModel         string         `json:"scout_model,omitempty"`
+	ScoutThinkingLevel string         `json:"scout_thinking_level,omitempty"`
+	Models             []ModelProfile `json:"models"`
+	Favorites          []string       `json:"favorites,omitempty"` // "<provider_id>::<model_id>" entries
 }
 
 // ProjectInfo describe un proyecto seleccionable (Workspace base o subcarpeta de PROJECTS_DIR).
@@ -371,18 +374,19 @@ type Server struct {
 }
 
 type saveModelRequest struct {
-	ID              string   `json:"id,omitempty"`
-	Name            string   `json:"name"`
-	BaseURL         string   `json:"base_url"`
-	Model           string   `json:"model"`
-	APIStyle        string   `json:"api_style,omitempty"`
-	APIKey          string   `json:"api_key,omitempty"`
-	ClearAPIKey     bool     `json:"clear_api_key,omitempty"`
-	Vision          *bool    `json:"vision,omitempty"`
-	ContextWindow   *int     `json:"context_window,omitempty"`
-	InputCostPer1M  *float64 `json:"input_cost_per_1m,omitempty"`
-	OutputCostPer1M *float64 `json:"output_cost_per_1m,omitempty"`
-	Select          bool     `json:"select,omitempty"`
+	ID                   string   `json:"id,omitempty"`
+	Name                 string   `json:"name"`
+	BaseURL              string   `json:"base_url"`
+	Model                string   `json:"model"`
+	APIStyle             string   `json:"api_style,omitempty"`
+	APIKey               string   `json:"api_key,omitempty"`
+	ClearAPIKey          bool     `json:"clear_api_key,omitempty"`
+	Vision               *bool    `json:"vision,omitempty"`
+	ContextWindow        *int     `json:"context_window,omitempty"`
+	InputCostPer1M       *float64 `json:"input_cost_per_1m,omitempty"`
+	OutputCostPer1M      *float64 `json:"output_cost_per_1m,omitempty"`
+	DefaultThinkingLevel string   `json:"default_thinking_level,omitempty"`
+	Select               bool     `json:"select,omitempty"`
 }
 
 type compactSessionRequest struct {
@@ -441,8 +445,9 @@ type modelProbeResult struct {
 }
 
 type selectScoutModelRequest struct {
-	ProfileID string `json:"profile_id"`
-	Model     string `json:"model,omitempty"`
+	ProfileID     string  `json:"profile_id"`
+	Model         string  `json:"model,omitempty"`
+	ThinkingLevel *string `json:"thinking_level,omitempty"`
 }
 
 type createProjectRequest struct {

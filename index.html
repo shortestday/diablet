@@ -804,7 +804,10 @@
   .dialog-section-title { margin: 0 0 .58rem; font-weight: 600; font-size: .92rem; color: var(--ink-soft); }
   .dialog-section-head { margin-bottom: .45rem; }
   .dialog-section-head .dialog-section-title, .model-form .dialog-section-title { margin: 0; }
-  .oneshot-model-select { width: 100%; }
+  .oneshot-model-row { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; }
+  .oneshot-model-select { flex: 1 1 14rem; min-width: 0; }
+  .oneshot-thinking-select { flex: 0 1 11.5rem; min-width: 9rem; }
+  .oneshot-model-row .form-hint { flex-basis: 100%; }
   .oauth-box { border-radius: .75rem; background: var(--bg-rail); padding: .95rem; display: flex; flex-direction: column; gap: .62rem; }
   .oauth-row { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; justify-content: space-between; }
   .oauth-paste-box { display: flex; flex-direction: column; gap: .45rem; padding-top: .55rem; border-top: 1px solid var(--line); }
@@ -1390,6 +1393,7 @@
       <p class="dialog-section-title">Default model for Scouts (subagents)</p>
       <div class="oneshot-model-row">
         <select class="oneshot-model-select" id="oneshotModelSelect" title="Default model used by scout when --model is omitted"></select>
+        <select class="oneshot-thinking-select" id="oneshotThinkingSelect" title="Default thinking level used by scout when --thinking is omitted"></select>
         <span class="form-hint" id="oneshotModelHint"></span>
       </div>
     </div>
@@ -1469,6 +1473,21 @@
             <button class="icon-btn" id="btnMfProbe" type="button" title="Query API or llama-server to detect context window and vision">Detect</button>
           </div>
           <span class="form-hint" id="mfProbeHint"></span>
+        </div>
+        <div class="form-field full">
+          <label for="mfDefaultThinking">Default thinking for new sessions</label>
+          <select id="mfDefaultThinking">
+            <option value="">Auto (provider default)</option>
+            <option value="none">None</option>
+            <option value="minimal">Minimal</option>
+            <option value="low">Low</option>
+            <option value="medium">Medium</option>
+            <option value="high">High</option>
+            <option value="xhigh">XHigh</option>
+            <option value="max">Max</option>
+            <option value="ultra">Ultra</option>
+            <option value="persistent">Persistent</option>
+          </select>
         </div>
       </div>
       <label class="form-check">
@@ -1715,6 +1734,9 @@
     "Close": "Cerrar",
     "Default model for Scouts (subagents)": "Modelo predeterminado de los subagentes (scout)",
     "Default model used by scout when --model is omitted": "Modelo que usa scout cuando se omite --model",
+    "Default thinking level used by scout when --thinking is omitted": "Nivel de razonamiento que usa scout cuando se omite --thinking",
+    "Default thinking for new sessions": "Razonamiento por defecto en sesiones nuevas",
+    "Auto (provider default)": "Auto (valor del proveedor)",
     "OpenAI · Sign in with ChatGPT (OAuth)": "OpenAI · Iniciar sesión con ChatGPT (OAuth)",
     "Connect your ChatGPT Plus/Pro subscription via official Responses API.": "Conecta tu suscripción a ChatGPT Plus/Pro mediante la API oficial de Responses.",
     "Connect with ChatGPT": "Conectar con ChatGPT",
@@ -2315,6 +2337,7 @@
   const elThinkingSelectWrap = document.getElementById("thinkingSelectWrap");
   const elThinkingLevelSelect = document.getElementById("thinkingLevelSelect");
   const elOneshotModelSelect = document.getElementById("oneshotModelSelect");
+  const elOneshotThinkingSelect = document.getElementById("oneshotThinkingSelect");
   const elOneshotModelHint = document.getElementById("oneshotModelHint");
   const elStatusDot = document.getElementById("statusDot");
   const elStatusText = document.getElementById("statusText");
@@ -2348,6 +2371,7 @@
   const elMfInCost = document.getElementById("mfInCost");
   const elMfOutCost = document.getElementById("mfOutCost");
   const elMfContextWindow = document.getElementById("mfContextWindow");
+  const elMfDefaultThinking = document.getElementById("mfDefaultThinking");
   const elBtnMfProbe = document.getElementById("btnMfProbe");
   const elMfProbeHint = document.getElementById("mfProbeHint");
   const elMfVision = document.getElementById("mfVision");
@@ -2659,7 +2683,7 @@
   }
   let defaultVncUrl = "/vnc/vnc.html?autoconnect=true&resize=remote&path=vnc/websockify";
   let currentCanvasUrl = "";
-  let modelsInventory = { active_id: "", scout_profile_id: "", scout_model: "", models: [], favorites: [] };
+  let modelsInventory = { active_id: "", scout_profile_id: "", scout_model: "", scout_thinking_level: "", models: [], favorites: [] };
   let currentPromptMode = "normal";
   let currentThinkingLevel = "";
   let lastProbedModels = [];
@@ -5162,14 +5186,18 @@
     if (isCompacting) return;
     const seq = ++navigation;
     try {
+      const activeProv = (modelsInventory.models || []).find(m => m.id === modelsInventory.active_id);
+      const createPayload = {
+        project_id: projectId || activeProjectId || "workspace",
+        prompt_mode: currentPromptMode || "normal"
+      };
+      if (!activeProv?.default_thinking_level) {
+        createPayload.thinking_level = currentThinkingLevel || "auto";
+      }
       const resp = await fetch("/api/sessions", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          project_id: projectId || activeProjectId || "workspace",
-          prompt_mode: currentPromptMode || "normal",
-          thinking_level: currentThinkingLevel || "auto"
-        })
+        body: JSON.stringify(createPayload)
       });
       const data = await resp.json();
       if (seq !== navigation) return;
@@ -5301,6 +5329,7 @@
     elMfInCost.value = "";
     elMfOutCost.value = "";
     elMfContextWindow.value = "";
+    if (elMfDefaultThinking) elMfDefaultThinking.value = "";
     elMfProbeHint.textContent = "";
     elMfVision.checked = true;
     elMfSelect.checked = true;
@@ -5345,6 +5374,7 @@
     elMfInCost.value = (m.input_cost_per_1m !== undefined && m.input_cost_per_1m !== null) ? String(m.input_cost_per_1m) : "";
     elMfOutCost.value = (m.output_cost_per_1m !== undefined && m.output_cost_per_1m !== null) ? String(m.output_cost_per_1m) : "";
     elMfContextWindow.value = m.context_window ? String(m.context_window) : "";
+    if (elMfDefaultThinking) elMfDefaultThinking.value = normalizeThinkingLevel(m.default_thinking_level || "");
     elMfProbeHint.textContent = "";
     elMfVision.checked = (m.vision !== false);
     elMfSelect.checked = (m.id === modelsInventory.active_id);
@@ -5769,6 +5799,50 @@
       elOneshotModelSelect.appendChild(fallback);
     }
     elOneshotModelSelect.value = curVal;
+    renderScoutThinkingSelect();
+  }
+
+  function scoutTargetModel() {
+    const models = modelsInventory.models || [];
+    const curProf = modelsInventory.scout_profile_id || "";
+    const curMod = modelsInventory.scout_model || "";
+    if (curProf) {
+      const found = models.find(m => m.id === curProf);
+      if (found) return curMod ? { ...found, model: curMod } : found;
+    }
+    return models.find(m => m.id === modelsInventory.active_id) || models[0] || null;
+  }
+
+  function renderScoutThinkingSelect() {
+    if (!elOneshotThinkingSelect) return;
+    const { strict, levels: opts } = allowedThinkingForModel(scoutTargetModel());
+    const labels = {
+      none: ui("None"), minimal: ui("Minimal"), low: ui("Low"), medium: ui("Medium"),
+      high: ui("High"), xhigh: ui("XHigh"), max: ui("Max"), ultra: "Ultra", persistent: ui("Persistent")
+    };
+    const keep = normalizeThinkingLevel(modelsInventory.scout_thinking_level);
+    elOneshotThinkingSelect.innerHTML = "";
+    const autoOpt = document.createElement("option");
+    autoOpt.value = "";
+    autoOpt.textContent = ui("Thinking: Auto");
+    elOneshotThinkingSelect.appendChild(autoOpt);
+    const seen = new Set();
+    for (const lvl of opts) {
+      const n = normalizeThinkingLevel(lvl);
+      if (!n || seen.has(n)) continue;
+      seen.add(n);
+      const opt = document.createElement("option");
+      opt.value = n;
+      opt.textContent = ui("Thinking: ") + (labels[n] || n);
+      elOneshotThinkingSelect.appendChild(opt);
+    }
+    if (keep && !seen.has(keep) && !strict) {
+      const opt = document.createElement("option");
+      opt.value = keep;
+      opt.textContent = ui("Thinking: ") + (labels[keep] || keep);
+      elOneshotThinkingSelect.appendChild(opt);
+    }
+    elOneshotThinkingSelect.value = (keep && (seen.has(keep) || !strict)) ? keep : "";
   }
 
   function applyPromptModeUI(mode) {
@@ -5833,35 +5907,46 @@
   if (elBtnPromptIntense) elBtnPromptIntense.addEventListener("click", () => setPromptMode("intense"));
   if (elThinkingLevelSelect) elThinkingLevelSelect.addEventListener("change", () => setThinkingLevel(elThinkingLevelSelect.value));
 
+  async function saveScoutSelection(includeThinking) {
+    if (!elOneshotModelSelect) return;
+    const raw = elOneshotModelSelect.value || "";
+    let profile_id = "";
+    let model = "";
+    if (raw.includes("::")) {
+      const idx = raw.indexOf("::");
+      profile_id = raw.slice(0, idx);
+      model = raw.slice(idx + 2);
+    }
+    const body = { profile_id, model };
+    if (includeThinking && elOneshotThinkingSelect) {
+      body.thinking_level = normalizeThinkingLevel(elOneshotThinkingSelect.value) || "auto";
+    }
+    if (elOneshotModelHint) elOneshotModelHint.textContent = ui("Saving...");
+    try {
+      const resp = await fetch("/api/models/scout", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body)
+      });
+      const data = await resp.json();
+      if (!resp.ok) throw new Error(noticeText(data.error) || ui("Failed to save scout model"));
+      applyModelsPayload(data);
+      if (elOneshotModelHint) {
+        const th = data.scout_thinking_level ? ` · ${data.scout_thinking_level}` : "";
+        elOneshotModelHint.textContent = profile_id ? ui("Active: {0}", model + th) : ui("Inherited from main model") + th;
+        setTimeout(() => { if (elOneshotModelHint) elOneshotModelHint.textContent = ""; }, 2200);
+      }
+    } catch (err) {
+      if (elOneshotModelHint) elOneshotModelHint.textContent = err.message;
+      renderScoutModelSelect();
+    }
+  }
+
   if (elOneshotModelSelect) {
-    elOneshotModelSelect.addEventListener("change", async () => {
-      const raw = elOneshotModelSelect.value || "";
-      let profile_id = "";
-      let model = "";
-      if (raw.includes("::")) {
-        const idx = raw.indexOf("::");
-        profile_id = raw.slice(0, idx);
-        model = raw.slice(idx + 2);
-      }
-      if (elOneshotModelHint) elOneshotModelHint.textContent = ui("Saving...");
-      try {
-        const resp = await fetch("/api/models/scout", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ profile_id, model })
-        });
-        const data = await resp.json();
-        if (!resp.ok) throw new Error(noticeText(data.error) || ui("Failed to save scout model"));
-        applyModelsPayload(data);
-        if (elOneshotModelHint) {
-          elOneshotModelHint.textContent = profile_id ? ui("Active: {0}", model) : ui("Inherited from main model");
-          setTimeout(() => { if (elOneshotModelHint) elOneshotModelHint.textContent = ""; }, 2200);
-        }
-      } catch (err) {
-        if (elOneshotModelHint) elOneshotModelHint.textContent = err.message;
-        renderScoutModelSelect();
-      }
-    });
+    elOneshotModelSelect.addEventListener("change", () => saveScoutSelection(false));
+  }
+  if (elOneshotThinkingSelect) {
+    elOneshotThinkingSelect.addEventListener("change", () => saveScoutSelection(true));
   }
 
   function applyModelsPayload(data) {
@@ -5869,6 +5954,7 @@
       active_id: data.active_id || modelsInventory.active_id || "",
       scout_profile_id: data.scout_profile_id !== undefined ? (data.scout_profile_id || "") : (modelsInventory.scout_profile_id || ""),
       scout_model: data.scout_model !== undefined ? (data.scout_model || "") : (modelsInventory.scout_model || ""),
+      scout_thinking_level: data.scout_thinking_level !== undefined ? (data.scout_thinking_level || "") : (modelsInventory.scout_thinking_level || ""),
       models: Array.isArray(data.models) ? data.models : modelsInventory.models,
       favorites: Array.isArray(data.favorites) ? data.favorites : (modelsInventory.favorites || [])
     };
@@ -6171,6 +6257,7 @@
       api_style: elMfApiStyle ? elMfApiStyle.value : "",
       model: elMfModel.value.trim(),
       api_key: elMfApiKey.value.trim(),
+      default_thinking_level: elMfDefaultThinking ? elMfDefaultThinking.value : "",
       vision: elMfVision.checked,
       select: elMfSelect.checked
     };

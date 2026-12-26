@@ -813,6 +813,9 @@ func (s *Server) createSession(req createSessionRequest) (SessionMeta, error) {
 
 	now := time.Now().UTC().Format(time.RFC3339)
 	initialThinking := normalizeThinkingLevel(req.ThinkingLevel)
+	if strings.TrimSpace(req.ThinkingLevel) == "" {
+		initialThinking = normalizeThinkingLevel(profile.DefaultThinkingLevel)
+	}
 	if initialThinking != "" && !profile.SupportsThinkingLevel(initialThinking) {
 		initialThinking = ""
 	}

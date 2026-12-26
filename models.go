@@ -298,22 +298,23 @@ func toPublicModel(m ModelProfile) PublicModelProfile {
 	avail := make([]DiscoveredModel, len(m.AvailableModels))
 	copy(avail, m.AvailableModels)
 	return PublicModelProfile{
-		ID:              m.ID,
-		Name:            m.Name,
-		BaseURL:         m.BaseURL,
-		Model:           m.Model,
-		APIStyle:        normalizeAPIStyle(m.APIStyle),
-		AuthMode:        m.AuthMode,
-		HasAPIKey:       m.APIKey != "",
-		OAuthConnected:  m.OAuthConnected(),
-		OAuthAccount:    m.OAuthAccount,
-		OAuthExpiresAt:  m.OAuthExpiresAt,
-		OAuthScope:      m.OAuthScope,
-		Vision:          m.VisionEnabled(),
-		ContextWindow:   m.ContextWindowTokens(),
-		AvailableModels: avail,
-		InputCostPer1M:  m.InputCostPer1M,
-		OutputCostPer1M: m.OutputCostPer1M,
+		ID:                   m.ID,
+		Name:                 m.Name,
+		BaseURL:              m.BaseURL,
+		Model:                m.Model,
+		APIStyle:             normalizeAPIStyle(m.APIStyle),
+		AuthMode:             m.AuthMode,
+		HasAPIKey:            m.APIKey != "",
+		OAuthConnected:       m.OAuthConnected(),
+		OAuthAccount:         m.OAuthAccount,
+		OAuthExpiresAt:       m.OAuthExpiresAt,
+		OAuthScope:           m.OAuthScope,
+		Vision:               m.VisionEnabled(),
+		ContextWindow:        m.ContextWindowTokens(),
+		AvailableModels:      avail,
+		InputCostPer1M:       m.InputCostPer1M,
+		OutputCostPer1M:      m.OutputCostPer1M,
+		DefaultThinkingLevel: normalizeThinkingLevel(m.DefaultThinkingLevel),
 	}
 }
 
@@ -1236,13 +1237,15 @@ func (s *Server) handleModels(w http.ResponseWriter, r *http.Request) {
 		activeID, models, favs := s.publicInventoryLocked()
 		scoutProfID := s.inventory.ScoutProfileID
 		scoutMod := s.inventory.ScoutModel
+		scoutThink := normalizeThinkingLevel(s.inventory.ScoutThinkingLevel)
 		s.modelsMu.RUnlock()
 		writeJSON(w, http.StatusOK, map[string]any{
-			"active_id":        activeID,
-			"scout_profile_id": scoutProfID,
-			"scout_model":      scoutMod,
-			"models":           models,
-			"favorites":        favs,
+			"active_id":            activeID,
+			"scout_profile_id":     scoutProfID,
+			"scout_model":          scoutMod,
+			"scout_thinking_level": scoutThink,
+			"models":               models,
+			"favorites":            favs,
 		})
 
 	case http.MethodPost:
@@ -1358,6 +1361,11 @@ func (s *Server) handleModels(w http.ResponseWriter, r *http.Request) {
 					}
 					s.inventory.Models[i].InputCostPer1M = req.InputCostPer1M
 					s.inventory.Models[i].OutputCostPer1M = req.OutputCostPer1M
+					defThink := normalizeThinkingLevel(req.DefaultThinkingLevel)
+					if defThink != "" && !s.inventory.Models[i].SupportsThinkingLevel(defThink) {
+						defThink = ""
+					}
+					s.inventory.Models[i].DefaultThinkingLevel = defThink
 					updated = true
 					break
 				}
@@ -1377,7 +1385,7 @@ func (s *Server) handleModels(w http.ResponseWriter, r *http.Request) {
 				cw := *req.ContextWindow
 				ctxWinPtr = &cw
 			}
-			s.inventory.Models = append(s.inventory.Models, ModelProfile{
+			prof := ModelProfile{
 				ID:              savedID,
 				Name:            req.Name,
 				BaseURL:         req.BaseURL,
@@ -1389,7 +1397,11 @@ func (s *Server) handleModels(w http.ResponseWriter, r *http.Request) {
 				AvailableModels: pRes.AvailableModels,
 				InputCostPer1M:  req.InputCostPer1M,
 				OutputCostPer1M: req.OutputCostPer1M,
-			})
+			}
+			if defThink := normalizeThinkingLevel(req.DefaultThinkingLevel); defThink != "" && prof.SupportsThinkingLevel(defThink) {
+				prof.DefaultThinkingLevel = defThink
+			}
+			s.inventory.Models = append(s.inventory.Models, prof)
 		}
 		if req.Select || s.inventory.ActiveID == "" {
 			s.inventory.ActiveID = savedID
@@ -1645,6 +1657,7 @@ func (s *Server) handleModelsByID(w http.ResponseWriter, r *http.Request) {
 	if s.inventory.ScoutProfileID == id {
 		s.inventory.ScoutProfileID = ""
 		s.inventory.ScoutModel = ""
+		s.inventory.ScoutThinkingLevel = ""
 	}
 	// Clean up orphaned favorites for the deleted provider.
 	prefix := id + "::"

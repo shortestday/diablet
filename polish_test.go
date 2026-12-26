@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -949,5 +950,127 @@ func TestDynamicThinkingDiscoveryAndAutoReset(t *testing.T) {
 	}
 	if plainResp.Session.ThinkingLevel != "" {
 		t.Fatalf("expected thinking_level=low to auto-reset on switch to non-thinking model, got %q", plainResp.Session.ThinkingLevel)
+	}
+}
+
+func TestDefaultThinkingAndScoutThinking(t *testing.T) {
+	var mu sync.Mutex
+	var gotEfforts []string
+	llm := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		effort, _ := body["reasoning_effort"].(string)
+		mu.Lock()
+		gotEfforts = append(gotEfforts, effort)
+		mu.Unlock()
+		w.Header().Set("Content-Type", "text/event-stream")
+		fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"ok\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")
+	}))
+	defer llm.Close()
+
+	s, _ := chatFixture(t, func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	})
+	noThink := false
+	s.modelsMu.Lock()
+	s.inventory.Models = []ModelProfile{
+		{
+			ID:                   "p-zai",
+			Name:                 "Z.ai",
+			BaseURL:              llm.URL,
+			Model:                "glm-5.4",
+			DefaultThinkingLevel: "high",
+			AvailableModels: []DiscoveredModel{
+				{ID: "glm-5.4"},
+				{ID: "glm-5.3-flash"},
+			},
+		},
+		{
+			ID:      "p-plain",
+			Name:    "Plain",
+			BaseURL: llm.URL,
+			Model:   "plain-7b",
+			AvailableModels: []DiscoveredModel{
+				{ID: "plain-7b", ReasoningSupported: &noThink},
+			},
+		},
+	}
+	s.inventory.ActiveID = "p-zai"
+	if err := s.saveModelsLocked(); err != nil {
+		s.modelsMu.Unlock()
+		t.Fatal(err)
+	}
+	s.modelsMu.Unlock()
+
+	// 1. New session omitting thinking_level inherits provider's default_thinking_level ("high").
+	bodyDef := testRequest(t, s.handleSessions, "POST", "/api/sessions", createSessionRequest{
+		ProjectID: "workspace",
+	}, 201)
+	var defResp struct {
+		Session SessionMeta `json:"session"`
+	}
+	if err := json.Unmarshal([]byte(bodyDef), &defResp); err != nil {
+		t.Fatal(err)
+	}
+	if defResp.Session.ThinkingLevel != "high" {
+		t.Fatalf("expected new session to inherit default_thinking_level=high, got %q", defResp.Session.ThinkingLevel)
+	}
+
+	// 2. Explicit thinking_level="auto" overrides provider's default_thinking_level.
+	bodyAuto := testRequest(t, s.handleSessions, "POST", "/api/sessions", createSessionRequest{
+		ProjectID:     "workspace",
+		ThinkingLevel: "auto",
+	}, 201)
+	var autoResp struct {
+		Session SessionMeta `json:"session"`
+	}
+	if err := json.Unmarshal([]byte(bodyAuto), &autoResp); err != nil {
+		t.Fatal(err)
+	}
+	if autoResp.Session.ThinkingLevel != "" {
+		t.Fatalf("expected explicit auto to override default_thinking_level, got %q", autoResp.Session.ThinkingLevel)
+	}
+
+	// 3. Configure scout model + scout_thinking_level="low", verify wire reasoning_effort="low".
+	low := "low"
+	scoutCfgBody := testRequest(t, s.handleModelsScout, "POST", "/api/models/scout", selectScoutModelRequest{
+		ProfileID:     "p-zai",
+		Model:         "glm-5.3-flash",
+		ThinkingLevel: &low,
+	}, 200)
+	if !strings.Contains(scoutCfgBody, `"scout_thinking_level":"low"`) {
+		t.Fatalf("expected scout_thinking_level=low in response: %s", scoutCfgBody)
+	}
+
+	// 3a. Default scout call uses configured scout_thinking_level ("low").
+	res1, code1, err1 := s.executeScout(context.Background(), scoutRequest{Prompt: "ping"}, nil)
+	if err1 != nil || code1 != 200 || res1.Response != "ok" {
+		t.Fatalf("scout default thinking failed: code=%d err=%v resp=%+v", code1, err1, res1)
+	}
+	// 3b. Explicit scout request ThinkingLevel="auto" omits reasoning_effort.
+	res2, code2, err2 := s.executeScout(context.Background(), scoutRequest{Prompt: "ping", ThinkingLevel: "auto"}, nil)
+	if err2 != nil || code2 != 200 || res2.Response != "ok" {
+		t.Fatalf("scout explicit auto failed: code=%d err=%v resp=%+v", code2, err2, res2)
+	}
+	// 3c. Explicit scout request ThinkingLevel="medium" overrides scout_thinking_level.
+	res3, code3, err3 := s.executeScout(context.Background(), scoutRequest{Prompt: "ping", ThinkingLevel: "medium"}, nil)
+	if err3 != nil || code3 != 200 || res3.Response != "ok" {
+		t.Fatalf("scout explicit medium failed: code=%d err=%v resp=%+v", code3, err3, res3)
+	}
+
+	mu.Lock()
+	efforts := append([]string(nil), gotEfforts...)
+	mu.Unlock()
+	if len(efforts) != 3 || efforts[0] != "low" || efforts[1] != "" || efforts[2] != "medium" {
+		t.Fatalf("unexpected scout reasoning_effort sequence: %#v (want [low, \"\", medium])", efforts)
+	}
+
+	// 4. Switching scout model to a non-thinking model auto-resets scout_thinking_level to "".
+	resetScoutBody := testRequest(t, s.handleModelsScout, "POST", "/api/models/scout", selectScoutModelRequest{
+		ProfileID: "p-plain",
+		Model:     "plain-7b",
+	}, 200)
+	if !strings.Contains(resetScoutBody, `"scout_thinking_level":""`) {
+		t.Fatalf("expected scout_thinking_level to auto-reset on non-thinking model: %s", resetScoutBody)
 	}
 }

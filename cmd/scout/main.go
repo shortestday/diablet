@@ -23,11 +23,12 @@ const (
 )
 
 type cliRequest struct {
-	Prompt      string `json:"prompt"`
-	Model       string `json:"model,omitempty"`
-	ProjectPath string `json:"project_path,omitempty"`
-	MaxSteps    int    `json:"max_steps,omitempty"`
-	TimeoutSec  int    `json:"timeout_sec,omitempty"`
+	Prompt        string `json:"prompt"`
+	Model         string `json:"model,omitempty"`
+	ThinkingLevel string `json:"thinking_level,omitempty"`
+	ProjectPath   string `json:"project_path,omitempty"`
+	MaxSteps      int    `json:"max_steps,omitempty"`
+	TimeoutSec    int    `json:"timeout_sec,omitempty"`
 }
 
 type cliResponse struct {
@@ -40,8 +41,8 @@ type cliResponse struct {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, `Usage: scout [--model <model>] [--project <path>] [--max-steps <N>] [--timeout <sec>] "<instruction>"
-Example: cat log.txt | scout --model glm-5.3-flash "summarize the critical errors"`)
+	fmt.Fprintln(os.Stderr, `Usage: scout [--model <model>] [--thinking <level>] [--project <path>] [--max-steps <N>] [--timeout <sec>] "<instruction>"
+Example: cat log.txt | scout --model glm-5.3-flash --thinking low "summarize the critical errors"`)
 }
 
 func parseArgs(args []string) (req cliRequest, sockPath string, showHelp bool, err error) {
@@ -71,6 +72,8 @@ func parseArgs(args []string) (req cliRequest, sockPath string, showHelp bool, e
 			} else {
 				name = a
 			}
+		} else if strings.HasPrefix(a, "-") && len(a) > 1 {
+			name = a
 		}
 
 		needVal := func() (string, error) {
@@ -91,6 +94,12 @@ func parseArgs(args []string) (req cliRequest, sockPath string, showHelp bool, e
 				return req, sockPath, false, e
 			}
 			req.Model = strings.TrimSpace(v)
+		case "--thinking", "-t":
+			v, e := needVal()
+			if e != nil {
+				return req, sockPath, false, e
+			}
+			req.ThinkingLevel = strings.TrimSpace(v)
 		case "--project", "-p":
 			v, e := needVal()
 			if e != nil {
