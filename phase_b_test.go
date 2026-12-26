@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -381,6 +382,73 @@ func TestIdleBeforeAnyContent(t *testing.T) {
 	events := testRequest(t, s.handleChat, "POST", "/api/chat", chatRequest{SessionID: m.ID, Message: "prueba"}, 200)
 	if strings.Count(events, "event: retry") != 2 || calls.Load() != 3 || !strings.Contains(events, "listo") {
 		t.Fatal(events)
+	}
+}
+
+type chatTestTransport func(*http.Request) (*http.Response, error)
+
+func (fn chatTestTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	return fn(req)
+}
+
+func TestZaiToolStreaming(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		baseURL      string
+		streamTool   bool
+		firstStatus  int
+		firstErrBody string
+		wantRequests int
+		wantErr      bool
+	}{
+		{"Z.ai", "https://api.z.ai/api/coding/paas/v4", true, 200, "", 1, false},
+		{"Z.ai rejects tool_stream", "https://api.z.ai/api/paas/v4", true, 400, `{"error":{"message":"tool_stream is unsupported"}}`, 2, false},
+		{"Z.ai generic 400 on tool_stream", "https://api.z.ai/api/paas/v4", true, 400, `{"error":{"code":"1210","message":"The API calling parameters are incorrect"}}`, 2, false},
+		{"Z.ai context overflow skips tool_stream retry", "https://api.z.ai/api/coding/paas/v4", true, 400, `{"error":{"code":"context_length_exceeded","message":"maximum context length exceeded"}}`, 1, true},
+		{"other provider", "https://api.z.ai.example/v1", false, 200, "", 1, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := newServer(Config{})
+			requests := 0
+			s.httpClient.Transport = chatTestTransport(func(req *http.Request) (*http.Response, error) {
+				defer req.Body.Close()
+				requests++
+				var payload map[string]any
+				if err := json.NewDecoder(req.Body).Decode(&payload); err != nil {
+					t.Fatal(err)
+				}
+				_, hasToolStream := payload["tool_stream"]
+				if (hasToolStream != (tc.streamTool && requests == 1)) || (hasToolStream && payload["tool_stream"] != true) {
+					t.Fatalf("request %d: unexpected tool_stream: %v", requests, payload["tool_stream"])
+				}
+				if _, hasStreamOpts := payload["stream_options"]; !hasStreamOpts {
+					t.Fatalf("request %d: expected stream_options to be preserved", requests)
+				}
+				if tc.firstStatus != 200 && requests == 1 {
+					return &http.Response{StatusCode: tc.firstStatus, Body: io.NopCloser(strings.NewReader(tc.firstErrBody))}, nil
+				}
+				body := `data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"report","function":{"name":"bash","arguments":"{\"command\":\"write "}}]}}]}` + "\n\n" +
+					`data: {"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":"report\"}"}}]}}]}` + "\n\n" +
+					`data: {"choices":[{"delta":{},"finish_reason":"tool_calls"}]}` + "\n\ndata: [DONE]\n\n"
+				return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body))}, nil
+			})
+			res, err := s.callLLMStream(context.Background(), ModelProfile{BaseURL: tc.baseURL, Model: "glm-5.4"}, nil, 1, "", false, nil, nil)
+			if requests != tc.wantRequests {
+				t.Fatalf("unexpected number of requests: got %d, want %d", requests, tc.wantRequests)
+			}
+			if tc.wantErr {
+				if err == nil {
+					t.Fatal("expected error, got nil")
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(res.ToolCalls) != 1 || res.ToolCalls[0].ID != "report" || res.ToolCalls[0].Function.Name != "bash" || res.ToolCalls[0].Function.Arguments != `{"command":"write report"}` {
+				t.Fatalf("unexpected tool calls: %+v", res.ToolCalls)
+			}
+		})
 	}
 }
 

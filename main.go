@@ -1454,7 +1454,7 @@ func (s *Server) callLLMStream(
 	onDelta func(string),
 	onThinking func(string),
 ) (llmStreamResult, error) {
-	return s.callLLMStreamCore(ctx, profile, messages, step, true, thinkingLevel, skipStreamOptions, onDelta, onThinking)
+	return s.callLLMStreamCore(ctx, profile, messages, step, true, thinkingLevel, skipStreamOptions, skipStreamOptions, onDelta, onThinking)
 }
 
 func (s *Server) callLLMTextStream(
@@ -1462,7 +1462,7 @@ func (s *Server) callLLMTextStream(
 	profile ModelProfile,
 	messages []APIMessage,
 ) (llmStreamResult, error) {
-	return s.callLLMStreamCore(ctx, profile, messages, 1, false, "", false, nil, nil)
+	return s.callLLMStreamCore(ctx, profile, messages, 1, false, "", false, false, nil, nil)
 }
 
 func (s *Server) callLLMStreamCore(
@@ -1473,6 +1473,7 @@ func (s *Server) callLLMStreamCore(
 	includeTools bool,
 	thinkingLevel string,
 	skipStreamOptions bool,
+	skipToolStream bool,
 	onDelta func(string),
 	onThinking func(string),
 ) (result llmStreamResult, streamErr error) {
@@ -1493,6 +1494,11 @@ func (s *Server) callLLMStreamCore(
 	}
 	if !skipStreamOptions {
 		payload["stream_options"] = map[string]any{"include_usage": true}
+	}
+	// Z.ai buffers tool arguments by default. Stream them so a long write
+	// can make progress under the same idle limit as a text response.
+	if includeTools && !skipToolStream && profile.acceptsOrigin(&url.URL{Scheme: "https", Host: "api.z.ai"}) {
+		payload["tool_stream"] = true
 	}
 
 	reqBody, err := json.Marshal(payload)
@@ -1542,10 +1548,17 @@ func (s *Server) callLLMStreamCore(
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		errBody, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
 		errText := strings.TrimSpace(string(errBody))
-		if resp.StatusCode == http.StatusBadRequest && !skipStreamOptions && strings.Contains(strings.ToLower(errText), "stream_options") {
+		lowerErr := strings.ToLower(errText)
+		if resp.StatusCode == http.StatusBadRequest && !skipStreamOptions && strings.Contains(lowerErr, "stream_options") {
 			idle.Stop()
 			cancel(nil)
-			return s.callLLMStreamCore(ctx, profile, messages, step, includeTools, thinkingLevel, true, onDelta, onThinking)
+			return s.callLLMStreamCore(ctx, profile, messages, step, includeTools, thinkingLevel, true, skipToolStream, onDelta, onThinking)
+		}
+		if (resp.StatusCode == http.StatusBadRequest || resp.StatusCode == http.StatusUnprocessableEntity) && payload["tool_stream"] != nil &&
+			(strings.Contains(lowerErr, "tool_stream") || !isContextOverflowErr(&apiHTTPError{StatusCode: resp.StatusCode, Body: errText})) {
+			idle.Stop()
+			cancel(nil)
+			return s.callLLMStreamCore(ctx, profile, messages, step, includeTools, thinkingLevel, skipStreamOptions, true, onDelta, onThinking)
 		}
 		safeErr := sanitizeProviderErrorText(errText, bearer, profile.APIKey, profile.OAuthAccessToken, profile.OAuthRefreshToken)
 		return llmStreamResult{}, &apiHTTPError{StatusCode: resp.StatusCode, Body: safeErr, RetryAfter: resp.Header.Get("Retry-After")}
