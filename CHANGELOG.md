@@ -1,0 +1,27 @@
+# Changelog
+
+All notable changes to Diablet are documented in this file.
+
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/).
+
+## [2.0.1] - 2026-12-26
+
+### Added
+- Optional `EXTRA_APT_PACKAGES` build argument in `Dockerfile` (empty by default, zero overhead on standard builds) so operators can install local toolchains such as `golang-go gcc libc6-dev` via `docker-compose.override.yml` without freezing container rebuilds.
+- Bilingual `EN / ES` UI toggle in `index.html`, Spanish [README.es.md](./README.es.md), live demo GIF, Linux-host requirement note, and usage disclaimer.
+
+### Fixed
+- Enable Z.ai (`https://api.z.ai`) `tool_stream: true` on Chat Completions tool calls so long tool argument writes stream incrementally and keep resetting the `LLM_IDLE_SECONDS` timer, with a decoupled fallback that retries without `tool_stream` while preserving `stream_options` (and skipping extra retries on context overflow).
+
+## [2.0.0] - 2026-12-23
+
+### Added
+- Initial public release of Diablet v2.0.0 with zero external backend (`go.mod`) and frontend (`index.html`) code dependencies.
+- Single universal `bash` tool with strict env allowlist, unprivileged `AGENT_UID:AGENT_GID` execution, process-group `STOP` (`SIGKILL`), bounded output logs, and editable JSONL working memory (`$DIABLET_MEMORY`) with `/compact` and automatic emergency context-overflow rescue.
+- Shared live browser canvas (`Xvnc` + Openbox + Chromium CDP `:9222` + noVNC) behind an auth-stripping `/vnc/` reverse proxy, `/preview/<port>/` sandboxed mini-app viewer, and `DIABLET_IMAGE:` multimodal vision injection.
+- Ephemeral Unix-native subagent (`scout`) over `/tmp/diablet-scout.sock` and `/api/scout` with `SO_PEERCRED` depth-1 recursion guard, dedicated worker model selection, and live viewer modal.
+- OpenAI Chat Completions and native Responses API transports (KV-cache optimized), official **Sign in with ChatGPT** OAuth 2.0 PKCE, and dynamic thinking level discovery (`/props`, `/api/show`, `/models`) with automatic reset to `Auto`.
+- Defense-in-depth `diablet-gate` sidecar (`scratch`, read-only, anti-SSRF/anti-DNS-rebinding egress proxy, `internal: true` isolated network), scoped device keys (`/api/devices`), async `/api/tasks`, Git checkpoints/undo/worktrees, `.toolbox/INDEX.md` + `/commands`, and optional Arize Phoenix tracing over a private write-only Unix socket.
+
+[2.0.1]: https://github.com/shortestday/diablet/compare/v2.0.0...v2.0.1
+[2.0.0]: https://github.com/shortestday/diablet/releases/tag/v2.0.0

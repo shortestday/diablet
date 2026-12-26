@@ -19,7 +19,7 @@
 - **Protección predeterminada (`diablet-gate`).** Aislamiento mediante dos redes (`internal: true` para `diablet`), proxy de salida basado en `scratch` que previene SSRF y la reasignación de DNS y bloquea los rangos de la LAN, la Tailnet y los servicios de metadatos (`ALLOWED_PRIVATE_UPSTREAMS` vacío por defecto). Incluye `cap_drop: [ALL]`, `no-new-privileges`, un directorio `/config` con permisos `0700 root:root` (archivos secretos `0600`) y autenticación por cookie con HMAC-SHA256.
 - **Observabilidad opcional sin coste cuando está desactivada.** Conecta [Arize Phoenix](https://github.com/Arize-ai/phoenix) mediante un socket Unix privado de solo escritura con permisos `0700`/`0600` (`/run/gate/phoenix.sock`).
 
-Consulta la especificación técnica en [ARCHITECTURE.md](./ARCHITECTURE.md), el modelo de amenazas completo en [SECURITY.md](./SECURITY.md) y los resultados de las pruebas SOTA, caché KV, recuperación de contexto y subagentes en [BENCHMARKS.md](./BENCHMARKS.md).
+Consulta la especificación técnica en [ARCHITECTURE.md](./ARCHITECTURE.md), el modelo de amenazas completo en [SECURITY.md](./SECURITY.md), los resultados de las pruebas SOTA, caché KV, recuperación de contexto y subagentes en [BENCHMARKS.md](./BENCHMARKS.md) y el historial de versiones en [CHANGELOG.md](./CHANGELOG.md).
 
 ---
 
@@ -85,6 +85,21 @@ El contenedor `diablet` se ejecuta en una red Docker aislada con `internal: true
 ALLOWED_PRIVATE_UPSTREAMS=host.docker.internal:11434,100.64.0.10:8001
 docker compose up -d diablet-gate
 ```
+
+### Toolchains opcionales en el contenedor (`EXTRA_APT_PACKAGES`)
+
+La imagen predeterminada se mantiene ligera (`bash`, `python3`, `git`, `jq`, `curl` y Chromium). Si sueles compilar o probar proyectos en otro lenguaje dentro de Diablet (por ejemplo Go con `-race`, Node o C/C++), puedes instalar paquetes Debian mediante el argumento opcional `EXTRA_APT_PACKAGES` en un `docker-compose.override.yml` local (ignorado en Git) sin congelar futuros despliegues:
+
+```yaml
+services:
+  diablet:
+    build:
+      context: .
+      args:
+        EXTRA_APT_PACKAGES: "golang-go gcc libc6-dev"
+```
+
+Después reconstruye solo `diablet` con `docker compose up -d --build diablet`. Cuando `EXTRA_APT_PACKAGES` está vacío no se añade ningún paquete a la imagen.
 
 ### Instalar como aplicación de escritorio o móvil (PWA)
 

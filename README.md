@@ -19,7 +19,7 @@
 - **Hardened by default (`diablet-gate`):** two-network isolation (`internal: true` for `diablet`), scratch-based anti-SSRF/anti-DNS-rebinding egress proxy blocking LAN/Tailnet/metadata ranges (`ALLOWED_PRIVATE_UPSTREAMS` empty by default), `cap_drop: [ALL]`, `no-new-privileges`, `0700 root:root` `/config` (`0600` secret files), and HMAC-SHA256 cookie auth.
 - **Optional zero-overhead observability:** plug in [Arize Phoenix](https://github.com/Arize-ai/phoenix) over a private, write-only `0700`/`0600` Unix socket (`/run/gate/phoenix.sock`) with zero overhead when disabled.
 
-See [ARCHITECTURE.md](./ARCHITECTURE.md) for the technical specification, [SECURITY.md](./SECURITY.md) for the full threat model, and [BENCHMARKS.md](./BENCHMARKS.md) for measured SOTA, KV-cache, context-rescue, and subagent results.
+See [ARCHITECTURE.md](./ARCHITECTURE.md) for the technical specification, [SECURITY.md](./SECURITY.md) for the full threat model, [BENCHMARKS.md](./BENCHMARKS.md) for measured SOTA, KV-cache, context-rescue, and subagent results, and [CHANGELOG.md](./CHANGELOG.md) for release history.
 
 ---
 
@@ -84,6 +84,21 @@ Because `diablet` runs on an isolated `internal: true` Docker network, private L
 ALLOWED_PRIVATE_UPSTREAMS=host.docker.internal:11434,100.64.0.10:8001
 docker compose up -d diablet-gate
 ```
+
+### Optional Local Toolchains (`EXTRA_APT_PACKAGES`)
+
+The default image stays lean (`bash`, `python3`, `git`, `jq`, `curl`, Chromium). If you regularly build or test projects in another language inside Diablet (e.g., Go with `-race`, Node, or C/C++), pass Debian packages via the optional `EXTRA_APT_PACKAGES` build arg in a git-ignored `docker-compose.override.yml` so rebuilds stay automatic:
+
+```yaml
+services:
+  diablet:
+    build:
+      context: .
+      args:
+        EXTRA_APT_PACKAGES: "golang-go gcc libc6-dev"
+```
+
+Then rebuild only `diablet` with `docker compose up -d --build diablet`. Leaving `EXTRA_APT_PACKAGES` empty adds zero packages to the image.
 
 ### Install as a Desktop / Mobile App (PWA)
 

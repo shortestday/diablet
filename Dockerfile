@@ -29,6 +29,13 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     openssh-client \
     && rm -rf /var/lib/apt/lists/*
 
+# Optional extra Debian packages for local toolchains (empty by default)
+ARG EXTRA_APT_PACKAGES=""
+RUN if [ -n "$EXTRA_APT_PACKAGES" ]; then \
+    apt-get update && apt-get install -y --no-install-recommends $EXTRA_APT_PACKAGES \
+    && rm -rf /var/lib/apt/lists/*; \
+    fi
+
 # Default unprivileged user for bash, Xvnc, openbox, Chromium, and websockify
 # (start.sh aligns UID/GID with AGENT_UID/AGENT_GID on startup)
 RUN groupadd -g 1000 agent && useradd -m -u 1000 -g 1000 -s /bin/bash agent

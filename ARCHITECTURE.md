@@ -27,6 +27,8 @@
 ```text
 diablet/
 ├── README.md                    # Quick start, threat model, server setup, workflows
+├── README.es.md                 # Spanish README
+├── CHANGELOG.md                 # Release history (Keep a Changelog)
 ├── ARCHITECTURE.md              # This specification
 ├── BENCHMARKS.md                # Empirical SOTA, cache, rescue, and scout results
 ├── SECURITY.md                  # Threat model, isolation boundaries, vulnerability reporting
