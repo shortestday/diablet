@@ -152,8 +152,9 @@ Delega el análisis de registros extensos, la lectura de varios archivos o una i
 
 ```bash
 # Inside Diablet's bash tool:
+scout --models
 cat app.log | scout "summarize the root cause of all 5xx errors"
-scout --model glm-5.3-flash --project /projects/myapp --max-steps 8 "map all HTTP routes"
+scout --model glm-5.3-flash --thinking low --project /projects/myapp --max-steps 8 "map all HTTP routes"
 ```
 
 - Escribe **solo** la respuesta sintetizada en `stdout` y los errores en `stderr`.

@@ -1074,3 +1074,120 @@ func TestDefaultThinkingAndScoutThinking(t *testing.T) {
 		t.Fatalf("expected scout_thinking_level to auto-reset on non-thinking model: %s", resetScoutBody)
 	}
 }
+
+func TestScoutModelsDiscoveryAndOfflineFiltering(t *testing.T) {
+	// Online local server reporting its currently loaded model.
+	onlineLocal := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/models" {
+			w.Header().Set("Content-Type", "application/json")
+			fmt.Fprint(w, `{"data":[{"id":"Qwen4-35B-A3B-Cyber-Q6_K"}]}`)
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer onlineLocal.Close()
+
+	// Closed local server (offline).
+	offlineLocal := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+	offlineURL := offlineLocal.URL + "/v1"
+	offlineLocal.Close()
+
+	s, _ := chatFixture(t, func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	})
+
+	s.modelsMu.Lock()
+	s.inventory = ModelsInventory{
+		ActiveID:           "p-zai",
+		ScoutProfileID:     "p-zai",
+		ScoutModel:         "glm-5.3-flash",
+		ScoutThinkingLevel: "low",
+		Favorites:          []string{"p-zai::glm-5.4", "p-qwen::Qwen4-35B-A3B-Cyber-Q6_K"},
+		Models: []ModelProfile{
+			{
+				ID:      "p-zai",
+				Name:    "Z.ai",
+				BaseURL: "https://api.z.ai/api/coding/paas/v4",
+				APIKey:  "sk-super-secret-never-leak",
+				Model:   "glm-5.4",
+				AvailableModels: []DiscoveredModel{
+					{ID: "glm-5.4", ContextWindow: 1000000},
+					{ID: "glm-5.3-flash", ContextWindow: 200000},
+					{ID: "glm-4.5", ContextWindow: 128000},
+				},
+			},
+			{
+				ID:      "p-qwen",
+				Name:    "Local Online",
+				BaseURL: onlineLocal.URL + "/v1",
+				Model:   "Qwen4-35B-A3B-Cyber-Q6_K",
+				AvailableModels: []DiscoveredModel{
+					{ID: "Qwen4-35B-A3B-Cyber-Q6_K", ContextWindow: 32768, ReasoningLevels: []string{"low", "high", "xhigh"}},
+				},
+			},
+			{
+				ID:      "p-offline",
+				Name:    "Local Offline",
+				BaseURL: offlineURL,
+				Model:   "Offline-Model-99B",
+			},
+			{
+				ID:       "p-oauth-off",
+				Name:     "Disconnected OAuth",
+				BaseURL:  "https://api.openai.com/v1",
+				AuthMode: authModeOpenAIOAuth,
+				Model:    "gpt-6.3-astra",
+			},
+		},
+	}
+	s.modelsMu.Unlock()
+
+	res := s.collectScoutModels(context.Background(), nil, false)
+	raw, _ := json.Marshal(res)
+	rawStr := string(raw)
+
+	// Must never leak secrets, URLs, or offline/disconnected models.
+	for _, forbidden := range []string{"sk-super-secret", "api.z.ai", onlineLocal.URL, offlineURL, "Offline-Model-99B", "gpt-6.3-astra"} {
+		if strings.Contains(rawStr, forbidden) {
+			t.Fatalf("scout models response must not contain %q: %s", forbidden, rawStr)
+		}
+	}
+	if res.DefaultModel != "glm-5.3-flash" || res.DefaultThinking != "low" {
+		t.Fatalf("unexpected default scout: %+v", res)
+	}
+	byID := make(map[string]scoutModelEntry)
+	for _, m := range res.Models {
+		byID[m.Model] = m
+	}
+	if _, ok := byID["glm-5.3-flash"]; !ok || !byID["glm-5.3-flash"].Default {
+		t.Fatalf("expected glm-5.3-flash marked default: %+v", res.Models)
+	}
+	if _, ok := byID["glm-5.4"]; !ok {
+		t.Fatalf("expected active/favorite glm-5.4: %+v", res.Models)
+	}
+	if _, ok := byID["glm-4.5"]; ok {
+		t.Fatalf("non-favorite non-active glm-4.5 should be omitted unless includeAll=true: %+v", res.Models)
+	}
+	qwen, ok := byID["Qwen4-35B-A3B-Cyber-Q6_K"]
+	if !ok {
+		t.Fatalf("expected online local Qwen4 model: %+v", res.Models)
+	}
+	if strings.Join(qwen.ThinkingLevels, ",") != "low,high,xhigh" {
+		t.Fatalf("unexpected Qwen4 thinking levels: %v", qwen.ThinkingLevels)
+	}
+
+	// includeAll=true includes the full catalog of online providers (e.g. glm-4.5), still excluding offline ones.
+	resAll := s.collectScoutModels(context.Background(), nil, true)
+	found45 := false
+	for _, m := range resAll.Models {
+		if m.Model == "glm-4.5" {
+			found45 = true
+		}
+		if m.Model == "Offline-Model-99B" {
+			t.Fatalf("offline model must remain excluded even with includeAll=true")
+		}
+	}
+	if !found45 {
+		t.Fatalf("expected glm-4.5 when includeAll=true: %+v", resAll.Models)
+	}
+}

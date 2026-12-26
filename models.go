@@ -273,6 +273,29 @@ func (m ModelProfile) SupportsThinkingLevel(level string) bool {
 	return true
 }
 
+// AllowedThinkingLevels returns the concrete reasoning levels supported by the selected model.
+// Returns nil when the server explicitly declared that reasoning is unsupported.
+func (m ModelProfile) AllowedThinkingLevels() []string {
+	d := m.findDiscoveredModel()
+	if d != nil {
+		if len(d.ReasoningLevels) > 0 {
+			out := make([]string, 0, len(d.ReasoningLevels))
+			for _, lvl := range d.ReasoningLevels {
+				if n := normalizeThinkingLevel(lvl); n != "" {
+					out = append(out, n)
+				}
+			}
+			return out
+		}
+		if d.ReasoningSupported != nil && !*d.ReasoningSupported {
+			return nil
+		}
+	}
+	out := make([]string, len(defaultReasoningLevels))
+	copy(out, defaultReasoningLevels)
+	return out
+}
+
 func isAuthoritativeProbeSource(src string) bool {
 	return src == "llama-server:/props" || src == "api:/models" || src == "ollama:/api/show"
 }

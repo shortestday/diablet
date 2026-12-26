@@ -40,15 +40,36 @@ type cliResponse struct {
 	Error      string `json:"error"`
 }
 
+type cliModelsResponse struct {
+	DefaultModel    string `json:"default_model"`
+	DefaultThinking string `json:"default_thinking"`
+	Models          []struct {
+		Model          string   `json:"model"`
+		ContextWindow  int      `json:"context_window"`
+		Vision         bool     `json:"vision"`
+		ThinkingLevels []string `json:"thinking_levels"`
+		Default        bool     `json:"default"`
+	} `json:"models"`
+	Error string `json:"error"`
+}
+
 func usage() {
 	fmt.Fprintln(os.Stderr, `Usage: scout [--model <model>] [--thinking <level>] [--project <path>] [--max-steps <N>] [--timeout <sec>] "<instruction>"
+       scout --models [--all]
 Example: cat log.txt | scout --model glm-5.3-flash --thinking low "summarize the critical errors"`)
 }
 
-func parseArgs(args []string) (req cliRequest, sockPath string, showHelp bool, err error) {
-	sockPath = strings.TrimSpace(os.Getenv("SCOUT_SOCK"))
-	if sockPath == "" {
-		sockPath = defaultSocketPath
+type cliFlags struct {
+	sockPath   string
+	showHelp   bool
+	listModels bool
+	listAll    bool
+}
+
+func parseArgs(args []string) (req cliRequest, flags cliFlags, err error) {
+	flags.sockPath = strings.TrimSpace(os.Getenv("SCOUT_SOCK"))
+	if flags.sockPath == "" {
+		flags.sockPath = defaultSocketPath
 	}
 
 	var positional []string
@@ -59,7 +80,16 @@ func parseArgs(args []string) (req cliRequest, sockPath string, showHelp bool, e
 			break
 		}
 		if a == "-h" || a == "--help" {
-			return req, sockPath, true, nil
+			flags.showHelp = true
+			return req, flags, nil
+		}
+		if a == "--models" || a == "--list-models" {
+			flags.listModels = true
+			continue
+		}
+		if a == "--all" {
+			flags.listAll = true
+			continue
 		}
 
 		var name, val string
@@ -91,57 +121,134 @@ func parseArgs(args []string) (req cliRequest, sockPath string, showHelp bool, e
 		case "--model", "-m":
 			v, e := needVal()
 			if e != nil {
-				return req, sockPath, false, e
+				return req, flags, e
 			}
 			req.Model = strings.TrimSpace(v)
 		case "--thinking", "-t":
 			v, e := needVal()
 			if e != nil {
-				return req, sockPath, false, e
+				return req, flags, e
 			}
 			req.ThinkingLevel = strings.TrimSpace(v)
 		case "--project", "-p":
 			v, e := needVal()
 			if e != nil {
-				return req, sockPath, false, e
+				return req, flags, e
 			}
 			req.ProjectPath = strings.TrimSpace(v)
 		case "--max-steps":
 			v, e := needVal()
 			if e != nil {
-				return req, sockPath, false, e
+				return req, flags, e
 			}
 			n, e := strconv.Atoi(strings.TrimSpace(v))
 			if e != nil || n <= 0 {
-				return req, sockPath, false, fmt.Errorf("--max-steps must be a positive integer: %q", v)
+				return req, flags, fmt.Errorf("--max-steps must be a positive integer: %q", v)
 			}
 			req.MaxSteps = n
 		case "--timeout":
 			v, e := needVal()
 			if e != nil {
-				return req, sockPath, false, e
+				return req, flags, e
 			}
 			n, e := strconv.Atoi(strings.TrimSpace(v))
 			if e != nil || n <= 0 {
-				return req, sockPath, false, fmt.Errorf("--timeout must be a positive integer: %q", v)
+				return req, flags, fmt.Errorf("--timeout must be a positive integer: %q", v)
 			}
 			req.TimeoutSec = n
 		case "--socket":
 			v, e := needVal()
 			if e != nil {
-				return req, sockPath, false, e
+				return req, flags, e
 			}
-			sockPath = strings.TrimSpace(v)
+			flags.sockPath = strings.TrimSpace(v)
 		default:
 			if strings.HasPrefix(a, "-") && a != "-" {
-				return req, sockPath, false, fmt.Errorf("unknown option: %s", a)
+				return req, flags, fmt.Errorf("unknown option: %s", a)
 			}
 			positional = append(positional, a)
 		}
 	}
 
 	req.Prompt = strings.TrimSpace(strings.Join(positional, " "))
-	return req, sockPath, false, nil
+	return req, flags, nil
+}
+
+func formatCompactCtx(n int) string {
+	if n >= 1000000 {
+		if n%1000000 == 0 {
+			return fmt.Sprintf("%dM", n/1000000)
+		}
+		return fmt.Sprintf("%.1fM", float64(n)/1000000)
+	}
+	if n >= 1000 {
+		return fmt.Sprintf("%dk", n/1000)
+	}
+	return strconv.Itoa(n)
+}
+
+func printAvailableModels(sockPath string, includeAll bool) {
+	dialer := &net.Dialer{Timeout: 5 * time.Second}
+	client := &http.Client{
+		Transport: &http.Transport{
+			Proxy: nil,
+			DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+				return dialer.DialContext(ctx, "unix", sockPath)
+			},
+		},
+		Timeout: 10 * time.Second,
+	}
+	urlStr := "http://unix/models"
+	if includeAll {
+		urlStr += "?all=1"
+	}
+	resp, err := client.Get(urlStr)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			fmt.Fprintf(os.Stderr, "scout: socket %s unavailable\n", sockPath)
+		} else {
+			fmt.Fprintf(os.Stderr, "scout: error connecting to %s: %v\n", sockPath, err)
+		}
+		os.Exit(1)
+	}
+	defer resp.Body.Close()
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 2<<20))
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "scout: error reading models: %v\n", err)
+		os.Exit(1)
+	}
+	var parsed cliModelsResponse
+	if err := json.Unmarshal(body, &parsed); err != nil {
+		fmt.Fprintf(os.Stderr, "scout: invalid response: %v\n", err)
+		os.Exit(1)
+	}
+	if resp.StatusCode != http.StatusOK {
+		msg := strings.TrimSpace(parsed.Error)
+		if msg == "" {
+			msg = resp.Status
+		}
+		fmt.Fprintf(os.Stderr, "scout: %s\n", msg)
+		os.Exit(1)
+	}
+	fmt.Printf("default: %s (thinking: %s)\n", parsed.DefaultModel, parsed.DefaultThinking)
+	for _, m := range parsed.Models {
+		var tags []string
+		if m.Default {
+			tags = append(tags, "default")
+		}
+		if m.ContextWindow > 0 {
+			tags = append(tags, "ctx: "+formatCompactCtx(m.ContextWindow))
+		}
+		if m.Vision {
+			tags = append(tags, "vision")
+		}
+		if len(m.ThinkingLevels) > 0 {
+			tags = append(tags, "thinking: auto|"+strings.Join(m.ThinkingLevels, "|"))
+		} else {
+			tags = append(tags, "thinking: none")
+		}
+		fmt.Printf("- %s [%s]\n", m.Model, strings.Join(tags, ", "))
+	}
 }
 
 func readPipedStdin() (string, error) {
@@ -168,15 +275,20 @@ func readPipedStdin() (string, error) {
 }
 
 func main() {
-	req, sockPath, showHelp, err := parseArgs(os.Args[1:])
+	req, flags, err := parseArgs(os.Args[1:])
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "scout: %v\n", err)
 		os.Exit(2)
 	}
-	if showHelp {
+	if flags.showHelp {
 		usage()
 		os.Exit(0)
 	}
+	if flags.listModels {
+		printAvailableModels(flags.sockPath, flags.listAll)
+		return
+	}
+	sockPath := flags.sockPath
 
 	stdinText, err := readPipedStdin()
 	if err != nil {

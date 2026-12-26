@@ -147,8 +147,9 @@ Delegate heavy log triage, multi-file reading, or focused analysis without pollu
 
 ```bash
 # Inside Diablet's bash tool:
+scout --models
 cat app.log | scout "summarize the root cause of all 5xx errors"
-scout --model glm-5.3-flash --project /projects/myapp --max-steps 8 "map all HTTP routes"
+scout --model glm-5.3-flash --thinking low --project /projects/myapp --max-steps 8 "map all HTTP routes"
 ```
 
 - Prints **only** the synthesized answer to `stdout` (errors to `stderr`).

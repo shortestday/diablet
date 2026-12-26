@@ -1654,6 +1654,199 @@ func (s *Server) handleScoutStream(w http.ResponseWriter, r *http.Request, runID
 	}
 }
 
+type scoutModelEntry struct {
+	Model          string   `json:"model"`
+	ContextWindow  int      `json:"context_window,omitempty"`
+	Vision         bool     `json:"vision"`
+	ThinkingLevels []string `json:"thinking_levels,omitempty"`
+	Default        bool     `json:"default,omitempty"`
+}
+
+type scoutModelsResponse struct {
+	DefaultModel    string            `json:"default_model"`
+	DefaultThinking string            `json:"default_thinking"`
+	Models          []scoutModelEntry `json:"models"`
+}
+
+// probeLocalOnlineModels checks whether a local/private provider is currently reachable
+// and returns the live model IDs reported by GET /models (if any).
+func (s *Server) probeLocalOnlineModels(ctx context.Context, profile ModelProfile) (online bool, liveIDs []string) {
+	probeCtx, cancel := context.WithTimeout(ctx, 600*time.Millisecond)
+	defer cancel()
+	endpoint := strings.TrimRight(strings.TrimSpace(profile.BaseURL), "/") + "/models"
+	req, err := http.NewRequestWithContext(probeCtx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		return false, nil
+	}
+	if bearer, bErr := s.resolveProfileBearer(probeCtx, profile, false); bErr == nil && bearer != "" {
+		req.Header.Set("Authorization", "Bearer "+bearer)
+	}
+	resp, err := s.httpClient.Do(req)
+	if err != nil {
+		return false, nil
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 500 {
+		return false, nil
+	}
+	if resp.StatusCode == http.StatusOK {
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 512<<10))
+		var parsed struct {
+			Data []struct {
+				ID string `json:"id"`
+			} `json:"data"`
+		}
+		if json.Unmarshal(body, &parsed) == nil {
+			for _, item := range parsed.Data {
+				if id := strings.TrimSpace(item.ID); id != "" {
+					liveIDs = append(liveIDs, id)
+				}
+			}
+		}
+	}
+	return true, liveIDs
+}
+
+func (s *Server) collectScoutModels(ctx context.Context, parent *ModelProfile, includeAll bool) scoutModelsResponse {
+	s.modelsMu.RLock()
+	profiles := make([]ModelProfile, len(s.inventory.Models))
+	copy(profiles, s.inventory.Models)
+	favs := make([]string, len(s.inventory.Favorites))
+	copy(favs, s.inventory.Favorites)
+	scoutProfID := s.inventory.ScoutProfileID
+	scoutMod := s.inventory.ScoutModel
+	s.modelsMu.RUnlock()
+
+	type localState struct {
+		online  bool
+		liveIDs []string
+	}
+	localStatus := make(map[string]localState)
+	var localMu sync.Mutex
+	var wg sync.WaitGroup
+	for _, p := range profiles {
+		if !isPrivateOrLocalURL(p.BaseURL) {
+			continue
+		}
+		wg.Add(1)
+		go func(prof ModelProfile) {
+			defer wg.Done()
+			online, liveIDs := s.probeLocalOnlineModels(ctx, prof)
+			localMu.Lock()
+			localStatus[prof.ID] = localState{online: online, liveIDs: liveIDs}
+			localMu.Unlock()
+		}(p)
+	}
+	wg.Wait()
+
+	defProf, _ := s.resolveScoutModel("", parent)
+	defThink := s.resolveScoutThinking("", defProf)
+	if defThink == "" {
+		defThink = "auto"
+	}
+	defModel := strings.TrimSpace(defProf.Model)
+
+	favByProf := make(map[string][]string)
+	for _, f := range favs {
+		if pID, mID, ok := strings.Cut(f, "::"); ok && pID != "" && mID != "" {
+			favByProf[pID] = append(favByProf[pID], mID)
+		}
+	}
+
+	seen := make(map[string]bool)
+	entries := make([]scoutModelEntry, 0, len(profiles)+2)
+	addEntry := func(prof ModelProfile, modelID string, isDef bool) {
+		mid := strings.TrimSpace(modelID)
+		if mid == "" {
+			return
+		}
+		key := strings.ToLower(mid)
+		if seen[key] {
+			if isDef {
+				for i := range entries {
+					if strings.EqualFold(entries[i].Model, mid) {
+						entries[i].Default = true
+					}
+				}
+			}
+			return
+		}
+		seen[key] = true
+		resolved := prof.withModel(mid)
+		entries = append(entries, scoutModelEntry{
+			Model:          mid,
+			ContextWindow:  resolved.ContextWindowTokens(),
+			Vision:         resolved.VisionEnabled(),
+			ThinkingLevels: resolved.AllowedThinkingLevels(),
+			Default:        isDef,
+		})
+	}
+
+	isAvailable := func(p ModelProfile) (bool, []string) {
+		if p.IsOpenAIOAuth() && !p.OAuthConnected() {
+			return false, nil
+		}
+		if isPrivateOrLocalURL(p.BaseURL) {
+			st := localStatus[p.ID]
+			return st.online, st.liveIDs
+		}
+		return true, nil
+	}
+
+	// Put configured/resolved default scout model first if its provider is available.
+	if ok, liveIDs := isAvailable(defProf); ok {
+		if len(liveIDs) > 0 {
+			matched := false
+			for _, id := range liveIDs {
+				if strings.EqualFold(id, defModel) {
+					matched = true
+					break
+				}
+			}
+			if !matched {
+				defModel = liveIDs[0]
+			}
+		}
+		addEntry(defProf, defModel, true)
+	} else if defModel != "" {
+		defModel += " (offline)"
+	}
+
+	for _, p := range profiles {
+		ok, liveIDs := isAvailable(p)
+		if !ok {
+			continue
+		}
+		if len(liveIDs) > 0 {
+			// Local server answered /models live: expose only what is actually loaded right now.
+			for _, id := range liveIDs {
+				addEntry(p, id, strings.EqualFold(id, defModel))
+			}
+			continue
+		}
+		if includeAll && len(p.AvailableModels) > 0 {
+			for _, dm := range p.AvailableModels {
+				addEntry(p, dm.ID, strings.EqualFold(dm.ID, defModel))
+			}
+			addEntry(p, p.Model, strings.EqualFold(p.Model, defModel))
+			continue
+		}
+		if p.ID == scoutProfID && scoutMod != "" {
+			addEntry(p, scoutMod, strings.EqualFold(scoutMod, defModel))
+		}
+		for _, favMod := range favByProf[p.ID] {
+			addEntry(p, favMod, strings.EqualFold(favMod, defModel))
+		}
+		addEntry(p, p.Model, strings.EqualFold(p.Model, defModel))
+	}
+
+	return scoutModelsResponse{
+		DefaultModel:    defModel,
+		DefaultThinking: defThink,
+		Models:          entries,
+	}
+}
+
 // ---------- Internal Unix socket server (/tmp/diablet-scout.sock) ----------
 
 func (s *Server) startScoutUnixSocket() (*http.Server, net.Listener, error) {
@@ -1685,6 +1878,18 @@ func (s *Server) startScoutUnixSocket() (*http.Server, net.Listener, error) {
 	}
 
 	unixMux := http.NewServeMux()
+	unixMux.HandleFunc("/models", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "use GET"})
+			return
+		}
+		var parentProfile *ModelProfile
+		if peerPID, ok := r.Context().Value(peerPIDCtxKey{}).(int); ok && peerPID > 0 {
+			parentProfile = s.parentChatProfile(peerPID)
+		}
+		includeAll := r.URL.Query().Get("all") == "1"
+		writeJSON(w, http.StatusOK, s.collectScoutModels(r.Context(), parentProfile, includeAll))
+	})
 	unixMux.HandleFunc("/scout", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "use POST"})

@@ -4,6 +4,12 @@ All notable changes to Diablet are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/).
 
+## [2.0.3] - 2026-12-26
+
+### Added
+- `scout --models` (and `--models --all`) over `/tmp/diablet-scout.sock` (`GET /models`) so the main agent can inspect currently available models, context windows, vision, and discovered thinking levels without exposing URLs, IPs, or secrets. Local/private inference servers are probed live (`600 ms` timeout) so offline local models are automatically omitted.
+- Updated `prompt.txt` and `prompt-b.txt` with `--thinking <level>` and `--models` flags for `scout` (+4 words, zero routing recipes).
+
 ## [2.0.2] - 2026-12-26
 
 ### Added
@@ -32,6 +38,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - OpenAI Chat Completions and native Responses API transports (KV-cache optimized), official **Sign in with ChatGPT** OAuth 2.0 PKCE, and dynamic thinking level discovery (`/props`, `/api/show`, `/models`) with automatic reset to `Auto`.
 - Defense-in-depth `diablet-gate` sidecar (`scratch`, read-only, anti-SSRF/anti-DNS-rebinding egress proxy, `internal: true` isolated network), scoped device keys (`/api/devices`), async `/api/tasks`, Git checkpoints/undo/worktrees, `.toolbox/INDEX.md` + `/commands`, and optional Arize Phoenix tracing over a private write-only Unix socket.
 
+[2.0.3]: https://github.com/shortestday/diablet/compare/v2.0.2...v2.0.3
 [2.0.2]: https://github.com/shortestday/diablet/compare/v2.0.1...v2.0.2
 [2.0.1]: https://github.com/shortestday/diablet/compare/v2.0.0...v2.0.1
 [2.0.0]: https://github.com/shortestday/diablet/releases/tag/v2.0.0
