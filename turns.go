@@ -266,14 +266,18 @@ func (s *Server) finishChat(run *ActiveRun, meta TurnMeta) {
 	st.emit("turn_done", meta)
 }
 
-func (s *Server) forgetStreams(id string) {
-	s.runMu.Lock()
-	defer s.runMu.Unlock()
+func (s *Server) forgetStreamsLocked(id string) {
 	for i, st := range s.recentStreams {
 		if st != nil && st.sessionID == id {
 			s.recentStreams[i] = nil
 		}
 	}
+}
+
+func (s *Server) forgetStreams(id string) {
+	s.runMu.Lock()
+	defer s.runMu.Unlock()
+	s.forgetStreamsLocked(id)
 }
 
 func (s *Server) findStream(id, runID string) *turnStream {

@@ -726,6 +726,13 @@
   .prompt-mode-btn { padding-inline: .74em; border-radius: .42rem; }
   .prompt-mode-btn.active { color: var(--ink); background: #363330; box-shadow: var(--gleam), 0 1px 3px #0003; }
   .prompt-mode-btn.intense.active { color: var(--ember-hi); background: var(--ember-soft); }
+  .no-trace-btn { display: inline-flex; align-items: center; gap: .34em; min-height: var(--small); padding: .28em .66em; border: 0; border-radius: .59rem; background: var(--bg-rail); color: var(--ink-dim); font: 500 var(--fs-meta)/1 var(--font-sans); cursor: pointer; transition: color .15s, background .15s; }
+  .no-trace-btn:hover { color: var(--ink); }
+  .no-trace-btn.active { color: var(--ember-hi); background: var(--ember-soft); }
+  .session-notrace-badge { color: var(--ember-hi); background: var(--ember-soft); border-radius: 999px; padding: .08em .46em; font-size: .72em; font-weight: 600; }
+  .purge-check { display: flex; align-items: flex-start; gap: .6rem; padding: .7rem .8rem; border-radius: .68rem; background: var(--bg-rail); color: var(--ink); font-size: var(--fs-meta); line-height: 1.4; cursor: pointer; }
+  .purge-check input { margin-top: .18rem; accent-color: var(--ember-hi); cursor: pointer; }
+  .purge-note { margin: .65rem 0 0; color: var(--ink-dim); font-size: var(--fs-meta); line-height: 1.45; }
 
   /* Lienzo. El documento noVNC siempre conserva su escala propia. */
   .canvas-bar { background: var(--bg); }
@@ -1206,6 +1213,7 @@
   <symbol id="i-loader" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-9-9"/></symbol>
   <symbol id="i-arrows" viewBox="0 0 24 24"><path d="M7 20V4m-4 4 4-4 4 4m6-4v16m-4-4 4 4 4-4"/></symbol>
   <symbol id="i-text" viewBox="0 0 24 24"><path d="M4 8V5h16v3m-8-3v14m-4 0h8"/></symbol>
+  <symbol id="i-eyeOff" viewBox="0 0 24 24"><path d="M3 3l18 18M10.6 10.6a2 2 0 0 0 2.8 2.8M9.9 5.1A10.9 10.9 0 0 1 12 5c5 0 9.3 3.1 11 7-1 2.2-2.6 4.1-4.6 5.3M6.6 6.6C4.4 8 2.7 9.9 1 12c1.7 3.9 6 7 11 7 1.6 0 3.1-.3 4.4-.9"/></symbol>
   <symbol id="i-diablet" viewBox="0 0 32 32" stroke="none">
     <path fill="currentColor" d="M2 10.5C.4 6.8 2.4 2.6 7.7.8c-1.6 3.6-.4 6.4 2.2 8.5L2 10.5Zm28 0C31.6 6.8 29.6 2.6 24.3.8c1.6 3.6.4 6.4-2.2 8.5l7.9 1.2Z"/>
     <path d="m5 14 8.5 6.5L5 27m12.5 0H27" stroke="currentColor" stroke-width="3.6"/>
@@ -1341,6 +1349,7 @@
               <button class="prompt-mode-btn active" id="btnPromptNormal" type="button" data-mode="normal" aria-pressed="true">Normal</button>
               <button class="prompt-mode-btn intense" id="btnPromptIntense" type="button" data-mode="intense" aria-pressed="false">Intense</button>
             </div>
+            <button class="no-trace-btn" id="btnNoTrace" type="button" aria-pressed="false" title="Skip Arize Phoenix tracing and scout disk logs for this session (does not delete chat history or files written by bash)"><svg class="icon i-eyeOff" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><use href="#i-eyeOff"/></svg><span>No trace</span></button>
           </div>
         </div>
       </footer>
@@ -1621,6 +1630,27 @@
       </div>
     </div>
   </div>
+</dialog>
+
+<!-- Delete / purge session dialog -->
+<dialog id="deleteSessionDialog" aria-label="Delete session" class="native-dialog small">
+  <div class="dialog-head">
+    <h2>Delete session</h2>
+    <button class="icon-btn" id="btnDeleteSessionClose" type="button" aria-label="Close" title="Close"><svg class="icon i-close" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><use href="#i-close"/></svg></button>
+  </div>
+  <form class="dialog-body" id="deleteSessionForm">
+    <p id="deleteSessionName" style="margin:0 0 .75rem;font-weight:500;"></p>
+    <label class="purge-check" for="deleteSessionPurge">
+      <input type="checkbox" id="deleteSessionPurge">
+      <span>Purge exclusive local artifacts too (compaction backups, bash logs, images, uploads, and scout logs)</span>
+    </label>
+    <p class="purge-note" id="deleteSessionNote">Purging removes only files exclusive to this session (shared fork files stay intact). It does not delete files written in /projects or work/, Chromium cache, or traces already sent to Phoenix.</p>
+    <span class="form-error" role="alert" id="deleteSessionError"></span>
+    <div class="dialog-actions" style="justify-content:flex-end;margin-top:1rem;">
+      <button class="icon-btn" id="btnDeleteSessionCancel" type="button">Cancel</button>
+      <button class="icon-btn btn-danger" id="btnDeleteSessionConfirm" type="submit">Delete</button>
+    </div>
+  </form>
 </dialog>
 
 <!-- Minimal unlock overlay (Master Key) -->
@@ -2201,6 +2231,12 @@
     "Retry {0} in {1}": "Reintento {0} en {1}",
     "1 model": "1 modelo",
     "wait for active runs to finish before cleaning up": "Espera a que terminen las ejecuciones activas antes de limpiar.",
+    "wait for active runs to finish before purging a session": "Espera a que terminen las ejecuciones activas antes de purgar una sesión.",
+    "No trace": "Sin trazas",
+    "Skip Arize Phoenix tracing and scout disk logs for this session (does not delete chat history or files written by bash)": "Evitar trazas en Arize Phoenix y logs de scout en disco en esta sesión (no borra el historial local ni archivos creados por bash)",
+    "Purge exclusive local artifacts too (compaction backups, bash logs, images, uploads, and scout logs)": "Purgar también artefactos locales exclusivos (backups de compactación, logs de bash, imágenes, adjuntos y logs de scout)",
+    "Purging removes only files exclusive to this session (shared fork files stay intact). It does not delete files written in /projects or work/, Chromium cache, or traces already sent to Phoenix.": "La purga borra solo archivos exclusivos de esta sesión (los compartidos con forks se conservan). No borra archivos creados en /projects o work/, caché de Chromium ni trazas ya enviadas antes a Phoenix.",
+    "Delete & purge": "Borrar y purgar",
     "1 change": "1 cambio"
   };
   const LS_LANGUAGE = "diablet.language";
@@ -2334,6 +2370,15 @@
   const elBtnCompact = document.getElementById("btnCompact");
   const elBtnPromptNormal = document.getElementById("btnPromptNormal");
   const elBtnPromptIntense = document.getElementById("btnPromptIntense");
+  const elBtnNoTrace = document.getElementById("btnNoTrace");
+  const elDeleteSessionDialog = document.getElementById("deleteSessionDialog");
+  const elDeleteSessionForm = document.getElementById("deleteSessionForm");
+  const elDeleteSessionName = document.getElementById("deleteSessionName");
+  const elDeleteSessionPurge = document.getElementById("deleteSessionPurge");
+  const elDeleteSessionError = document.getElementById("deleteSessionError");
+  const elBtnDeleteSessionClose = document.getElementById("btnDeleteSessionClose");
+  const elBtnDeleteSessionCancel = document.getElementById("btnDeleteSessionCancel");
+  const elBtnDeleteSessionConfirm = document.getElementById("btnDeleteSessionConfirm");
   const elThinkingSelectWrap = document.getElementById("thinkingSelectWrap");
   const elThinkingLevelSelect = document.getElementById("thinkingLevelSelect");
   const elOneshotModelSelect = document.getElementById("oneshotModelSelect");
@@ -2427,8 +2472,11 @@
 
   const activeStreams = new Map(); // One reader and its DOM fragment per session.
   let serverRunningSessions = new Set();
-  let isCompacting = false;
-  let compactFetchController = null;
+  const compactingSessions = new Map(); // sessionId -> AbortController
+  function isSessionCompacting(sid) {
+    const target = sid === undefined ? activeSessionId : sid;
+    return Boolean(target && compactingSessions.has(target));
+  }
   // In-flight uploads keep a reference to the draft that started them.
   const drafts = new Map();
   const draftPrefix = "diablet.draft.";
@@ -2519,7 +2567,7 @@
       btnResume.type = "button";
       btnResume.className = "icon-btn";
       withIcon(btnResume, "play", isPaused ? ui("Resume queue") : ui("Send next"));
-      btnResume.disabled = isCompacting || selectionPending || running;
+      btnResume.disabled = isSessionCompacting(sid) || selectionPending || running;
       btnResume.addEventListener("click", () => {
         pausedQueues.delete(sid);
         storeQueue(sid);
@@ -2675,6 +2723,7 @@
     restoreDraft(meta.id);
     applyPromptModeUI(meta.prompt_mode || "normal");
     applyThinkingLevelUI(meta.thinking_level || "");
+    applyNoTraceUI(Boolean(meta.no_trace));
     localStorage.setItem(LS_LAST_SESSION, activeSessionId);
     markTurnRead();
     renderProjectsSelect();
@@ -2686,6 +2735,8 @@
   let modelsInventory = { active_id: "", scout_profile_id: "", scout_model: "", scout_thinking_level: "", models: [], favorites: [] };
   let currentPromptMode = "normal";
   let currentThinkingLevel = "";
+  let currentNoTrace = false;
+  let pendingDeleteSession = null;
   let lastProbedModels = [];
   let initialModelsRefreshed = false;
   let projectsList = [{ id: "workspace", name: "Workspace", path: "", is_workspace: true }];
@@ -2792,9 +2843,10 @@
       elCtxIndicator.classList.add("warn");
     }
 
-    elBtnCompact.disabled = isSessionRunning(activeSessionId) || isCompacting || selectionPending || !currentModel() || !activeSessionId || !activeSessionHasMessages;
-    elBtnCompact.classList.toggle("working", isCompacting);
-    elBtnCompact.querySelector("span").textContent = isCompacting ? ui("Compacting…") : ui("Compact");
+    const compactingThis = isSessionCompacting(activeSessionId);
+    elBtnCompact.disabled = isSessionRunning(activeSessionId) || compactingThis || selectionPending || !currentModel() || !activeSessionId || !activeSessionHasMessages;
+    elBtnCompact.classList.toggle("working", compactingThis);
+    elBtnCompact.querySelector("span").textContent = compactingThis ? ui("Compacting…") : ui("Compact");
   }
 
   // ---------- Inspector for last input, usage, and storage ----------
@@ -3453,12 +3505,14 @@
     stream.projectId = activeProjectId;
     stream.promptMode = currentPromptMode;
     stream.thinkingLevel = currentThinkingLevel;
+    stream.noTrace = currentNoTrace;
   }
 
   function syncActiveSessionUI() {
     const key = activeSessionId;
     const stream = activeStreams.get(key) || null;
-    const activeBusy = Boolean(stream) || Boolean(activeSessionId && serverRunningSessions.has(activeSessionId)) || isCompacting;
+    const compactingThis = isSessionCompacting(activeSessionId);
+    const activeBusy = Boolean(stream) || Boolean(activeSessionId && serverRunningSessions.has(activeSessionId)) || compactingThis;
     const privateDraft = draftFor(activeSessionId);
     const missingModel = !currentModel() && modelsInventory.models.length > 0;
     const shared = sessionsList.some(s => s.id !== activeSessionId &&
@@ -3474,7 +3528,7 @@
       elPauseReason.textContent = ui("Paused · ") + noticeText(pause.pause_reason) + ui(". Continuing resets step limits.");
     }
     elModelSelect.disabled = activeBusy || selectionPending;
-    const queueEligible = Boolean(activeSessionId) && activeBusy && !isCompacting;
+    const queueEligible = Boolean(activeSessionId) && activeBusy && !compactingThis;
     elBtnIntervene.hidden = !stream || Boolean(stream.pending);
     elBtnIntervene.disabled = !stream?.confirmed || stream.stopRequested || Boolean(privateDraft.pending) ||
       privateDraft.uploading > 0 || privateDraft.files.length > 0;
@@ -3493,13 +3547,13 @@
       elBtnSend.title = ui("Send message (Enter)");
       elBtnSend.classList.remove("queue-mode");
     }
-    elBtnPlus.disabled = isCompacting;
-    elBtnNewSession.disabled = isCompacting;
-    elProjectSelect.disabled = isCompacting;
+    elBtnPlus.disabled = compactingThis;
+    elBtnNewSession.disabled = false;
+    elProjectSelect.disabled = false;
     elBtnStop.classList.toggle("armed", activeBusy);
     elBtnStop.classList.toggle("idle", !activeBusy);
     renderQueueBar();
-    if (isCompacting) {
+    if (compactingThis) {
       setStatus("busy", ui("Compacting..."));
     } else if (stream) {
       setStatus(stream.statusMode || "busy", stream.statusText || ui("Running..."));
@@ -3507,8 +3561,8 @@
       setStatus("busy", ui("Running on server..."));
     } else if (pause) {
       setStatus("stopped", ui("Paused"));
-    } else if (activeStreams.size > 0 || serverRunningSessions.size > 0) {
-      const n = new Set([...activeStreams.keys(), ...serverRunningSessions]).size;
+    } else if (activeStreams.size > 0 || serverRunningSessions.size > 0 || compactingSessions.size > 0) {
+      const n = new Set([...activeStreams.keys(), ...serverRunningSessions, ...compactingSessions.keys()]).size;
       setStatus("", n === 1 ? ui("Ready · 1 running") : ui("Ready · {0} running", n));
     } else {
       setStatus("", ui("Ready"));
@@ -3751,7 +3805,7 @@
     }
 
     btnRewrite.addEventListener("click", () => {
-      if (currentIdx < 0 || !activeSessionId || isSessionRunning(activeSessionId) || isCompacting) return;
+      if (currentIdx < 0 || !activeSessionId || isSessionRunning(activeSessionId) || isSessionCompacting(activeSessionId)) return;
       forkActiveSession(currentIdx - 1, { prefillText: content });
     });
 
@@ -3888,7 +3942,7 @@
     withIcon(btnWorktree, "folder", "Worktree");
     liveLabel(btnWorktree, () => { btnWorktree.title = ui("Fork into a new directory from HEAD"); });
     btnWorktree.onclick = () => {
-      if (turnJsonlIndex < 0 || !activeSessionId || isSessionRunning(activeSessionId) || isCompacting) return;
+      if (turnJsonlIndex < 0 || !activeSessionId || isSessionRunning(activeSessionId) || isSessionCompacting(activeSessionId)) return;
       const name = prompt(ui("Name of the new folder in /projects. The fork starts at the current commit (detached HEAD). Uncommitted changes remain in the original."), activeProjectId + "-fork");
       if (name?.trim()) forkActiveSession(turnJsonlIndex, {worktree:name.trim()});
     };
@@ -3919,7 +3973,7 @@
     };
 
     btnForkTurn.addEventListener("click", () => {
-      if (turnJsonlIndex < 0 || !activeSessionId || isSessionRunning(activeSessionId) || isCompacting) return;
+      if (turnJsonlIndex < 0 || !activeSessionId || isSessionRunning(activeSessionId) || isSessionCompacting(activeSessionId)) return;
       forkActiveSession(turnJsonlIndex);
     });
 
@@ -4338,7 +4392,7 @@
   }
 
   function buildSessionItemNode(s) {
-    const runningThis = isSessionRunning(s.id);
+    const runningThis = isSessionRunning(s.id) || isSessionCompacting(s.id);
     const qLen = queueFor(s.id).length;
     const item = document.createElement("div");
     item.className = "session-item" + (s.id === activeSessionId ? " active" : "") + (runningThis ? " running" : "");
@@ -4347,10 +4401,8 @@
     main.type = "button";
     main.className = "session-item-main";
     main.addEventListener("click", () => {
-      if (!isCompacting) {
-        closeSidebarOnMobile();
-        openSession(s.id);
-      }
+      closeSidebarOnMobile();
+      openSession(s.id);
     });
 
     const title = document.createElement("div");
@@ -4397,6 +4449,12 @@
       label.className = "sf-stopped";
       label.textContent = ui("Paused");
       meta.appendChild(label);
+    }
+    if (s.no_trace) {
+      const ntBadge = document.createElement("span");
+      ntBadge.className = "session-notrace-badge";
+      ntBadge.textContent = ui("No trace");
+      meta.appendChild(ntBadge);
     }
     if (qLen > 0) {
       const qBadge = document.createElement("span");
@@ -4445,41 +4503,10 @@
     btnDel.className = "session-act-btn del";
     withIcon(btnDel, "trash");
     btnDel.title = ui("Delete session");
-    btnDel.addEventListener("click", async (e) => {
+    btnDel.addEventListener("click", (e) => {
       e.stopPropagation();
-      if (isSessionRunning(s.id)) return;
-      if (!confirm(ui("Delete session \"{0}\"?", displayTitle))) return;
-      try {
-        const resp = await fetch("/api/sessions/" + encodeURIComponent(s.id), { method: "DELETE" });
-        const data = await resp.json();
-        if (!resp.ok) throw new Error(noticeText(data.error) || ui("Failed to delete session"));
-        sessionsList = Array.isArray(data.sessions) ? data.sessions : [];
-        drafts.delete(s.id);
-        storeDraft(s.id);
-        clearQueueFor(s.id);
-        localStorage.removeItem(turnPrefix + s.id);
-        if (activeSessionId === s.id) {
-          restoreDraft("");
-          localStorage.removeItem(LS_LAST_SESSION);
-          if (sessionsList.length > 0) {
-            await openSession(sessionsList[0].id);
-          } else {
-            activeSessionHasMessages = false;
-            activeProjectId = elProjectSelect.value || "workspace";
-            renderProjectsSelect();
-            renderModelsUI();
-            syncActiveSessionUI();
-            renderEmptyState();
-            renderSessionsList();
-            updateContextIndicator(0);
-          }
-        } else {
-          renderSessionsList();
-          renderQueueBar();
-        }
-      } catch (err) {
-        alert(ui("Failed to delete session: ") + err.message);
-      }
+      if (isSessionRunning(s.id) || isSessionCompacting(s.id)) return;
+      openDeleteSessionDialog(s, displayTitle);
     });
 
     acts.appendChild(btnRename);
@@ -4945,12 +4972,10 @@
     }
     elSearchDialog.close();
     closeSidebarOnMobile();
-    if (!isCompacting) {
-      if (item.session_id && item.session_id !== activeSessionId) {
-        await openSession(item.session_id);
-      }
-      requestAnimationFrame(() => scrollToMessageIndex(item.jsonl_index));
+    if (item.session_id && item.session_id !== activeSessionId) {
+      await openSession(item.session_id);
     }
+    requestAnimationFrame(() => scrollToMessageIndex(item.jsonl_index));
   }
 
   async function runSessionSearch() {
@@ -5024,7 +5049,7 @@
     const sid = searchPreviewItem.session_id;
     elSearchDialog.close();
     closeSidebarOnMobile();
-    if (!isCompacting && sid) {
+    if (sid) {
       await openSession(sid);
     }
   });
@@ -5071,7 +5096,7 @@
   });
 
   async function forkActiveSession(upToIndex, opts = {}) {
-    if (isSessionRunning(activeSessionId) || isCompacting || !activeSessionId) return;
+    if (isSessionRunning(activeSessionId) || isSessionCompacting(activeSessionId) || !activeSessionId) return;
     const seq = ++navigation;
     setStatus("busy", ui("Forking session..."));
     try {
@@ -5171,10 +5196,10 @@
       syncActiveSessionUI();
       if (cursor) {
         followTurn(id, last || createAssistantTurnCard(), { cursor });
-      } else if (data.running) {
+      } else if (data.running && !isSessionCompacting(id)) {
         // Initial reservation, compaction, or batch outside the event window.
         setTimeout(() => {
-          if (seq === navigation && id === activeSessionId && !activeStreams.has(id)) openSession(id);
+          if (seq === navigation && id === activeSessionId && !activeStreams.has(id) && !isSessionCompacting(id)) openSession(id);
         }, 1200);
       }
     } catch (err) {
@@ -5183,13 +5208,13 @@
   }
 
   async function createNewSession(projectId) {
-    if (isCompacting) return;
     const seq = ++navigation;
     try {
       const activeProv = (modelsInventory.models || []).find(m => m.id === modelsInventory.active_id);
       const createPayload = {
         project_id: projectId || activeProjectId || "workspace",
-        prompt_mode: currentPromptMode || "normal"
+        prompt_mode: currentPromptMode || "normal",
+        no_trace: currentNoTrace || undefined
       };
       if (!activeProv?.default_thinking_level) {
         createPayload.thinking_level = currentThinkingLevel || "auto";
@@ -5903,8 +5928,110 @@
     } catch (_) {}
   }
 
+  function applyNoTraceUI(enabled) {
+    currentNoTrace = Boolean(enabled);
+    if (elBtnNoTrace) {
+      elBtnNoTrace.classList.toggle("active", currentNoTrace);
+      elBtnNoTrace.setAttribute("aria-pressed", String(currentNoTrace));
+    }
+  }
+
+  async function setNoTrace(enabled) {
+    const next = Boolean(enabled);
+    applyNoTraceUI(next);
+    if (!activeSessionId) return;
+    try {
+      const resp = await fetch("/api/sessions/" + encodeURIComponent(activeSessionId), {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ no_trace: next })
+      });
+      if (resp.ok) {
+        const data = await resp.json();
+        if (Array.isArray(data.sessions)) {
+          sessionsList = data.sessions;
+          renderSessionsList();
+        }
+      }
+    } catch (_) {}
+  }
+
+  function updateDeleteConfirmLabel() {
+    if (!elBtnDeleteSessionConfirm || !elDeleteSessionPurge) return;
+    elBtnDeleteSessionConfirm.textContent = elDeleteSessionPurge.checked ? ui("Delete & purge") : ui("Delete");
+  }
+
+  function openDeleteSessionDialog(session, displayTitle) {
+    pendingDeleteSession = { id: session.id, title: displayTitle };
+    elDeleteSessionName.textContent = ui("Delete session \"{0}\"?", displayTitle);
+    elDeleteSessionPurge.checked = false;
+    elDeleteSessionError.textContent = "";
+    elBtnDeleteSessionConfirm.disabled = false;
+    updateDeleteConfirmLabel();
+    if (!elDeleteSessionDialog.open) elDeleteSessionDialog.showModal();
+  }
+
+  function closeDeleteSessionDialog() {
+    pendingDeleteSession = null;
+    if (elDeleteSessionDialog.open) elDeleteSessionDialog.close();
+  }
+
+  if (elDeleteSessionPurge) elDeleteSessionPurge.addEventListener("change", updateDeleteConfirmLabel);
+  if (elBtnDeleteSessionClose) elBtnDeleteSessionClose.addEventListener("click", closeDeleteSessionDialog);
+  if (elBtnDeleteSessionCancel) elBtnDeleteSessionCancel.addEventListener("click", closeDeleteSessionDialog);
+  if (elDeleteSessionDialog) {
+    elDeleteSessionDialog.addEventListener("click", (e) => {
+      if (e.target === elDeleteSessionDialog) closeDeleteSessionDialog();
+    });
+  }
+  if (elDeleteSessionForm) {
+    elDeleteSessionForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      if (!pendingDeleteSession) return;
+      const sid = pendingDeleteSession.id;
+      const purge = Boolean(elDeleteSessionPurge.checked);
+      elDeleteSessionError.textContent = "";
+      elBtnDeleteSessionConfirm.disabled = true;
+      try {
+        const url = "/api/sessions/" + encodeURIComponent(sid) + (purge ? "?purge=1" : "");
+        const resp = await fetch(url, { method: "DELETE" });
+        const data = await resp.json();
+        if (!resp.ok) throw new Error(noticeText(data.error) || ui("Failed to delete session"));
+        closeDeleteSessionDialog();
+        sessionsList = Array.isArray(data.sessions) ? data.sessions : [];
+        drafts.delete(sid);
+        storeDraft(sid);
+        clearQueueFor(sid);
+        localStorage.removeItem(turnPrefix + sid);
+        if (activeSessionId === sid) {
+          restoreDraft("");
+          localStorage.removeItem(LS_LAST_SESSION);
+          if (sessionsList.length > 0) {
+            await openSession(sessionsList[0].id);
+          } else {
+            activeSessionHasMessages = false;
+            activeProjectId = elProjectSelect.value || "workspace";
+            renderProjectsSelect();
+            renderModelsUI();
+            syncActiveSessionUI();
+            renderEmptyState();
+            renderSessionsList();
+            updateContextIndicator(0);
+          }
+        } else {
+          renderSessionsList();
+          renderQueueBar();
+        }
+      } catch (err) {
+        elDeleteSessionError.textContent = err.message;
+        elBtnDeleteSessionConfirm.disabled = false;
+      }
+    });
+  }
+
   if (elBtnPromptNormal) elBtnPromptNormal.addEventListener("click", () => setPromptMode("normal"));
   if (elBtnPromptIntense) elBtnPromptIntense.addEventListener("click", () => setPromptMode("intense"));
+  if (elBtnNoTrace) elBtnNoTrace.addEventListener("click", () => setNoTrace(!currentNoTrace));
   if (elThinkingLevelSelect) elThinkingLevelSelect.addEventListener("change", () => setThinkingLevel(elThinkingLevelSelect.value));
 
   async function saveScoutSelection(includeThinking) {
@@ -5989,7 +6116,7 @@
   }
 
   async function selectModel(id, modelId) {
-    if (selectionPending || isSessionRunning(activeSessionId) || isCompacting) return;
+    if (selectionPending || isSessionRunning(activeSessionId) || isSessionCompacting(activeSessionId)) return;
     const sid = activeSessionId;
     selectionPending = true;
     syncActiveSessionUI();
@@ -6360,7 +6487,7 @@
   }
 
   elPrompt.addEventListener("paste", (e) => {
-    if (isCompacting || !e.clipboardData || !e.clipboardData.items) return;
+    if (isSessionCompacting(activeSessionId) || !e.clipboardData || !e.clipboardData.items) return;
     const imageFiles = [];
     for (const item of e.clipboardData.items) {
       if (item.kind === "file" && item.type && item.type.startsWith("image/")) {
@@ -6389,7 +6516,7 @@
   elComposerWrap.addEventListener("drop", (e) => {
     e.preventDefault();
     elComposerWrap.classList.remove("dragover");
-    if (!isCompacting && e.dataTransfer && e.dataTransfer.files.length > 0) {
+    if (!isSessionCompacting(activeSessionId) && e.dataTransfer && e.dataTransfer.files.length > 0) {
       uploadFiles(e.dataTransfer.files);
     }
   });
@@ -6407,9 +6534,10 @@
   }
 
   async function compactActiveSession(focus) {
-    const model = currentModel();
-    if (isSessionRunning(activeSessionId) || isCompacting || selectionPending || !model) return;
-    if (!activeSessionId || !activeSessionHasMessages) {
+    const sid = activeSessionId;
+    const model = currentModel(sid);
+    if (isSessionRunning(sid) || isSessionCompacting(sid) || selectionPending || !model) return;
+    if (!sid || !activeSessionHasMessages) {
       const div = document.createElement("div");
       div.className = "banner-error";
       liveLabel(div, () => { div.textContent = ui("No history in the active session to compact."); });
@@ -6418,16 +6546,17 @@
       return;
     }
 
-    isCompacting = true;
+    const controller = new AbortController();
+    compactingSessions.set(sid, controller);
+    renderSessionsList();
     syncActiveSessionUI();
-    compactFetchController = new AbortController();
 
     try {
-      const resp = await fetch("/api/sessions/" + encodeURIComponent(activeSessionId) + "/compact", {
+      const resp = await fetch("/api/sessions/" + encodeURIComponent(sid) + "/compact", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ focus, project_id: activeProjectId, provider_id: model.id, model: model.model }),
-        signal: compactFetchController.signal
+        signal: controller.signal
       });
       const data = await resp.json();
       if (!resp.ok) {
@@ -6435,14 +6564,15 @@
       }
       if (Array.isArray(data.sessions)) {
         sessionsList = data.sessions;
-        renderSessionsList();
       }
-      renderSessionMessages(Array.isArray(data.messages) ? data.messages : [], data.memory_changes);
-      const ctxTok = data.context && typeof data.context.tokens === "number" ? data.context.tokens : 0;
-      const ctxWin = data.context && typeof data.context.window === "number" ? data.context.window : undefined;
-      updateContextIndicator(ctxTok, ctxWin);
+      if (activeSessionId === sid) {
+        renderSessionMessages(Array.isArray(data.messages) ? data.messages : [], data.memory_changes);
+        const ctxTok = data.context && typeof data.context.tokens === "number" ? data.context.tokens : 0;
+        const ctxWin = data.context && typeof data.context.window === "number" ? data.context.window : undefined;
+        updateContextIndicator(ctxTok, ctxWin);
+      }
     } catch (err) {
-      if (!(err && err.name === "AbortError")) {
+      if (!(err && err.name === "AbortError") && activeSessionId === sid) {
         const div = document.createElement("div");
         div.className = "banner-error";
         liveLabel(div, () => { div.textContent = ui("Compaction failed: ") + (err ? err.message : String(err)); });
@@ -6450,10 +6580,11 @@
         scrollToBottom(true);
       }
     } finally {
-      compactFetchController = null;
-      isCompacting = false;
+      compactingSessions.delete(sid);
+      serverRunningSessions.delete(sid);
+      renderSessionsList();
       syncActiveSessionUI();
-      elPrompt.focus();
+      if (activeSessionId === sid) elPrompt.focus();
     }
   }
 
@@ -6511,9 +6642,9 @@
   }
 
   function dispatchNextQueued(sid, previousStream = null) {
-    if (!sid || pausedQueues.has(sid) || isSessionRunning(sid)) return;
+    if (!sid || pausedQueues.has(sid) || isSessionRunning(sid) || isSessionCompacting(sid)) return;
     const visible = sid === activeSessionId;
-    if (visible && (isCompacting || selectionPending)) return;
+    if (visible && selectionPending) return;
     const q = queueFor(sid);
     const item = q[0];
     if (!item) return;
@@ -6563,7 +6694,7 @@
   }
 
   async function sendMessage(continueFrom = "") {
-    if (isCompacting || selectionPending) return;
+    if (isSessionCompacting(activeSessionId) || selectionPending) return;
 
     if (!currentModel()) return;
     const draft = draftFor(activeSessionId);
@@ -6626,6 +6757,7 @@
     const request = {
       session_id: activeSessionId, project_id: activeProjectId, prompt_mode: currentPromptMode,
       thinking_level: currentThinkingLevel || "auto",
+      no_trace: currentNoTrace,
       provider_id: model.id, model: model.model, message, attachments,
       run_id: randomRunId(),
       continue_from: continueFrom || undefined
@@ -6920,9 +7052,9 @@
   }
 
   function triggerStop() {
-    if (isCompacting && compactFetchController) {
+    if (isSessionCompacting(activeSessionId)) {
       setStatus("stopped", ui("Cancelling compaction..."));
-      compactFetchController.abort();
+      compactingSessions.get(activeSessionId).abort();
     } else if (isSessionRunning(activeSessionId)) {
       stopTurn(activeSessionId, activeStreams.get(activeSessionId));
     }
@@ -7742,7 +7874,7 @@
   });
 
   elBtnLockApp.addEventListener("click", async () => {
-    if (anySessionRunning() || isCompacting) return;
+    if (anySessionRunning() || compactingSessions.size > 0) return;
     try {
       await rawFetch("/api/auth/logout", { method: "POST" });
     } catch (_) {}

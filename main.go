@@ -303,6 +303,7 @@ type SessionMeta struct {
 	ForkedFrom    string      `json:"forked_from,omitempty"`
 	PromptMode    string      `json:"prompt_mode,omitempty"`    // "normal" (prompt.txt) | "intense" (prompt-b.txt)
 	ThinkingLevel string      `json:"thinking_level,omitempty"` // "" (auto) | "low" | "high" | "max"
+	NoTrace       bool        `json:"no_trace,omitempty"`
 }
 
 // El cliente puede enviar su selección para detectar una pestaña desactualizada.
@@ -329,6 +330,7 @@ type ActiveRun struct {
 	projectPath   string
 	profile       ModelProfile
 	sharedProject bool
+	noTrace       bool
 	sessionID     string
 	cancel        context.CancelFunc
 	pid           int
@@ -462,6 +464,7 @@ type createSessionRequest struct {
 	Title         string `json:"title,omitempty"`
 	PromptMode    string `json:"prompt_mode,omitempty"`
 	ThinkingLevel string `json:"thinking_level,omitempty"`
+	NoTrace       bool   `json:"no_trace,omitempty"`
 }
 
 type patchSessionRequest struct {
@@ -471,6 +474,7 @@ type patchSessionRequest struct {
 	ProjectID     *string `json:"project_id,omitempty"`
 	PromptMode    *string `json:"prompt_mode,omitempty"`
 	ThinkingLevel *string `json:"thinking_level,omitempty"`
+	NoTrace       *bool   `json:"no_trace,omitempty"`
 }
 
 type chatRequest struct {
@@ -484,6 +488,7 @@ type chatRequest struct {
 	Attachments   []string `json:"attachments,omitempty"`
 	PromptMode    string   `json:"prompt_mode,omitempty"`
 	ThinkingLevel string   `json:"thinking_level,omitempty"`
+	NoTrace       *bool    `json:"no_trace,omitempty"`
 }
 
 type uploadedFile struct {
@@ -2240,7 +2245,7 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusConflict, map[string]string{"error": "This pause is no longer available. Reload the session."})
 		return
 	}
-	if req.PromptMode != "" || req.ThinkingLevel != "" {
+	if req.PromptMode != "" || req.ThinkingLevel != "" || req.NoTrace != nil {
 		desiredMode := normalizePromptMode(session.PromptMode)
 		if req.PromptMode != "" {
 			desiredMode = normalizePromptMode(req.PromptMode)
@@ -2249,14 +2254,20 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 		if req.ThinkingLevel != "" {
 			desiredThinking = normalizeThinkingLevel(req.ThinkingLevel)
 		}
-		if normalizePromptMode(session.PromptMode) != desiredMode || normalizeThinkingLevel(session.ThinkingLevel) != desiredThinking {
+		desiredNoTrace := session.NoTrace
+		if req.NoTrace != nil {
+			desiredNoTrace = *req.NoTrace
+		}
+		if normalizePromptMode(session.PromptMode) != desiredMode || normalizeThinkingLevel(session.ThinkingLevel) != desiredThinking || session.NoTrace != desiredNoTrace {
 			s.sessionsMu.Lock()
 			for i := range s.sessions.Sessions {
 				if s.sessions.Sessions[i].ID == session.ID {
 					s.sessions.Sessions[i].PromptMode = desiredMode
 					s.sessions.Sessions[i].ThinkingLevel = desiredThinking
+					s.sessions.Sessions[i].NoTrace = desiredNoTrace
 					session.PromptMode = desiredMode
 					session.ThinkingLevel = desiredThinking
+					session.NoTrace = desiredNoTrace
 					_ = s.saveSessionsIndexLocked()
 					break
 				}
@@ -2332,11 +2343,12 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 		st.emit("session_updated", session)
 	}
 	started = true
+	s.runMu.Lock()
+	run.noTrace = session.NoTrace
 	if device != nil {
-		s.runMu.Lock()
 		run.deviceID = device.ID
-		s.runMu.Unlock()
 	}
+	s.runMu.Unlock()
 	go func() {
 		if device != nil {
 			detach := context.AfterFunc(device.ctx, func() { s.stopRun(run) })
@@ -2368,7 +2380,10 @@ func (s *Server) runChat(runCtx context.Context, run *ActiveRun, session Session
 	bashCalls := 0
 	lastAssistantOrToolIdx := -1
 
-	turnTrace := newTraceBatch(s.tracer, nil)
+	var turnTrace *traceBatch
+	if !session.NoTrace {
+		turnTrace = newTraceBatch(s.tracer, nil)
+	}
 	turnPromptSHA := ""
 	if turnTrace != nil {
 		if rawPrompt, pErr := s.readPromptForMode(session.PromptMode); pErr == nil {

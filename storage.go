@@ -33,6 +33,16 @@ type storageReport struct {
 	Files    []storageFile `json:"files"`
 }
 
+type sessionPurgeReport struct {
+	Backups    int   `json:"backups"`
+	Outputs    int   `json:"outputs"`
+	Images     int   `json:"images"`
+	Uploads    int   `json:"uploads"`
+	Scouts     int   `json:"scouts"`
+	TotalFiles int   `json:"total_files"`
+	FreedBytes int64 `json:"freed_bytes"`
+}
+
 func safeResourceDir(dir string) error {
 	resolved, err := filepath.EvalSymlinks(dir)
 	if err != nil {
@@ -311,4 +321,340 @@ func (s *Server) handleStorage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, 200, report)
+}
+
+func isValidResourceFile(kind, name string) bool {
+	if strings.HasPrefix(name, ".") {
+		return false
+	}
+	switch kind {
+	case "outputs":
+		return strings.HasPrefix(name, "bash-") && strings.HasSuffix(name, ".log")
+	case "backups", "scouts":
+		return strings.HasSuffix(name, ".jsonl")
+	case "images":
+		switch strings.ToLower(filepath.Ext(name)) {
+		case ".jpg", ".png", ".gif", ".webp":
+			return true
+		default:
+			return false
+		}
+	case "uploads":
+		return true
+	default:
+		return false
+	}
+}
+
+func scoutBelongsToSession(path, sessionID string) (bool, error) {
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return false, err
+	}
+	defer f.Close()
+	if info, err := f.Stat(); err != nil || !info.Mode().IsRegular() {
+		return false, fmt.Errorf("unexpected scout file: %s", filepath.Base(path))
+	}
+	reader := bufio.NewReaderSize(f, 64*1024)
+	for {
+		line, rErr := reader.ReadBytes('\n')
+		trimmed := bytes.TrimSpace(line)
+		if len(trimmed) > 0 {
+			var ev struct {
+				Type      string `json:"type"`
+				SessionID string `json:"session_id"`
+			}
+			if json.Unmarshal(trimmed, &ev) == nil && ev.Type == "start" {
+				return ev.SessionID == sessionID, nil
+			}
+		}
+		if rErr != nil {
+			if errors.Is(rErr, io.EOF) {
+				return false, nil
+			}
+			return false, rErr
+		}
+	}
+}
+
+// collectSessionExclusiveArtifactsLocked identifies backups, bash logs, images,
+// uploads, and scout logs belonging exclusively to session id (ignoring the
+// 30-day retentionAge) while protecting anything still referenced by any other
+// session, fork, backup, scout, or output log. Caller must hold sessionsMu,
+// runMu, and scoutMu with zero active chat or scout runs.
+func (s *Server) collectSessionExclusiveArtifactsLocked(id string) ([]storageFile, error) {
+	allByName := make(map[string][]storageFile)
+	for _, src := range []struct{ kind, dir string }{
+		{"outputs", s.outputDir()},
+		{"uploads", filepath.Join(s.cfg.WorkspaceAbs, "uploads")},
+		{"images", s.mediaDir()},
+		{"backups", s.sessionsArchiveDir()},
+		{"scouts", s.scoutDir()},
+	} {
+		if _, statErr := os.Lstat(src.dir); errors.Is(statErr, os.ErrNotExist) {
+			continue
+		}
+		if err := safeResourceDir(src.dir); err != nil {
+			return nil, err
+		}
+		entries, err := os.ReadDir(src.dir)
+		if err != nil {
+			return nil, err
+		}
+		for _, e := range entries {
+			name := e.Name()
+			if !e.Type().IsRegular() || !isValidResourceFile(src.kind, name) {
+				continue
+			}
+			info, err := e.Info()
+			if err != nil {
+				return nil, err
+			}
+			path := filepath.Join(src.dir, name)
+			allByName[name] = append(allByName[name], storageFile{src.kind, name, info.Size(), fileToken(path, info), path})
+		}
+	}
+	if len(allByName) == 0 {
+		return nil, nil
+	}
+
+	matched := make(map[string]storageFile) // key: path
+	matchedNames := make(map[string]bool)
+	matchedPaths := make(map[string]bool)
+
+	addMatch := func(sf storageFile) {
+		if _, ok := matched[sf.path]; ok {
+			return
+		}
+		matched[sf.path] = sf
+		matchedNames[sf.Name] = true
+		matchedPaths[sf.path] = true
+	}
+
+	// 1. Direct ownership: archive backups prefixed with <id>- and scouts tagged with session_id=<id>.
+	var targetBackups []storageFile
+	var targetScouts []storageFile
+	for _, list := range allByName {
+		for _, sf := range list {
+			switch sf.Kind {
+			case "backups":
+				if extractSessionIDFromArchiveName(sf.Name) == id {
+					addMatch(sf)
+					targetBackups = append(targetBackups, sf)
+				}
+			case "scouts":
+				ok, err := scoutBelongsToSession(sf.path, id)
+				if err != nil {
+					return nil, err
+				}
+				if ok {
+					addMatch(sf)
+					targetScouts = append(targetScouts, sf)
+				}
+			}
+		}
+	}
+
+	// 2. References inside session id's own history, memory, state, backups, and scouts.
+	matchReferenced := func(text string) {
+		for name, list := range allByName {
+			if strings.Contains(text, name) {
+				for _, sf := range list {
+					if sf.Kind == "scouts" {
+						continue
+					}
+					addMatch(sf)
+				}
+			}
+		}
+	}
+	targetJSONPaths := []string{
+		s.sessionFilePath(id),
+		s.memoryPath(id),
+		s.statePath(id, "memory"),
+		s.statePath(id, "usage"),
+		s.statePath(id, "context"),
+		s.statePath(id, "pending"),
+	}
+	for _, sf := range targetBackups {
+		targetJSONPaths = append(targetJSONPaths, sf.path)
+	}
+	for _, sf := range targetScouts {
+		targetJSONPaths = append(targetJSONPaths, sf.path)
+	}
+	for _, p := range targetJSONPaths {
+		if _, err := os.Lstat(p); errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err := safeResourceDir(filepath.Dir(p)); err != nil {
+			return nil, err
+		}
+		if err := scanReferences(p, matchReferenced); err != nil {
+			return nil, err
+		}
+	}
+
+	// Also inspect matched bash logs for media/upload references omitted from inline previews.
+	unmatchedNonLog := make(map[string]bool)
+	for name, list := range allByName {
+		if matchedNames[name] {
+			continue
+		}
+		for _, sf := range list {
+			if sf.Kind == "images" || sf.Kind == "uploads" {
+				unmatchedNonLog[name] = true
+				break
+			}
+		}
+	}
+	if len(unmatchedNonLog) > 0 {
+		before := make(map[string]bool, len(unmatchedNonLog))
+		for k := range unmatchedNonLog {
+			before[k] = true
+		}
+		for _, sf := range matched {
+			if sf.Kind != "outputs" {
+				continue
+			}
+			if err := scanLogReferences(sf.path, unmatchedNonLog); err != nil {
+				return nil, err
+			}
+		}
+		for name := range before {
+			if !unmatchedNonLog[name] {
+				for _, sf := range allByName[name] {
+					if sf.Kind == "images" || sf.Kind == "uploads" {
+						addMatch(sf)
+					}
+				}
+			}
+		}
+	}
+
+	if len(matchedNames) == 0 {
+		return nil, nil
+	}
+
+	// 3. Protect any candidate referenced by ANY other session, memory, state, archive, scout, or output log.
+	protect := func(text string) {
+		for name := range matchedNames {
+			if strings.Contains(text, name) {
+				delete(matchedNames, name)
+			}
+		}
+	}
+	sessionFileBase := id + ".jsonl"
+	statePrefix := id + "."
+	for _, dir := range []string{
+		s.sessionsDir(),
+		s.sessionsArchiveDir(),
+		filepath.Dir(s.statePath("", "memory")),
+		filepath.Dir(s.memoryPath("")),
+		s.scoutDir(),
+	} {
+		if len(matchedNames) == 0 {
+			break
+		}
+		if _, err := os.Lstat(dir); errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err := safeResourceDir(dir); err != nil {
+			return nil, err
+		}
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			return nil, err
+		}
+		for _, e := range entries {
+			if len(matchedNames) == 0 {
+				break
+			}
+			name := e.Name()
+			if ext := filepath.Ext(name); ext != ".json" && ext != ".jsonl" {
+				continue
+			}
+			full := filepath.Join(dir, name)
+			if matchedPaths[full] {
+				continue
+			}
+			if dir == s.sessionsDir() && (name == "index.json" || name == sessionFileBase) {
+				continue
+			}
+			if dir == filepath.Dir(s.memoryPath("")) && name == sessionFileBase {
+				continue
+			}
+			if dir == filepath.Dir(s.statePath("", "memory")) && strings.HasPrefix(name, statePrefix) {
+				continue
+			}
+			if err := scanReferences(full, protect); err != nil {
+				return nil, err
+			}
+		}
+	}
+	if len(matchedNames) > 0 {
+		outDir := s.outputDir()
+		if _, err := os.Lstat(outDir); err == nil {
+			if err := safeResourceDir(outDir); err != nil {
+				return nil, err
+			}
+			logs, err := os.ReadDir(outDir)
+			if err != nil {
+				return nil, err
+			}
+			for _, e := range logs {
+				if len(matchedNames) == 0 {
+					break
+				}
+				if !e.Type().IsRegular() || !isValidResourceFile("outputs", e.Name()) {
+					continue
+				}
+				full := filepath.Join(outDir, e.Name())
+				if matchedPaths[full] {
+					continue
+				}
+				if err := scanLogReferences(full, matchedNames); err != nil {
+					return nil, err
+				}
+			}
+		}
+	}
+
+	var result []storageFile
+	for _, sf := range matched {
+		if matchedNames[sf.Name] {
+			result = append(result, sf)
+		}
+	}
+	return result, nil
+}
+
+func (s *Server) removePurgeFiles(files []storageFile) sessionPurgeReport {
+	var rep sessionPurgeReport
+	for _, sf := range files {
+		if err := safeResourceDir(filepath.Dir(sf.path)); err != nil {
+			continue
+		}
+		info, err := os.Lstat(sf.path)
+		if err != nil || !info.Mode().IsRegular() || fileToken(sf.path, info) != sf.Token {
+			continue
+		}
+		if err := os.Remove(sf.path); err != nil {
+			continue
+		}
+		switch sf.Kind {
+		case "backups":
+			rep.Backups++
+		case "outputs":
+			rep.Outputs++
+		case "images":
+			rep.Images++
+		case "uploads":
+			rep.Uploads++
+		case "scouts":
+			rep.Scouts++
+		}
+		rep.TotalFiles++
+		rep.FreedBytes += sf.Size
+	}
+	return rep
 }

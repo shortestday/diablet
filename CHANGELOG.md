@@ -4,6 +4,15 @@ All notable changes to Diablet are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/).
 
+## [2.0.4] - 2026-12-28
+
+### Added
+- Per-session **No trace** mode (`no_trace` on `SessionMeta`, `POST /api/sessions`, `PATCH /api/sessions/{id}`, `/api/chat`, inherited on `/fork`, and propagated to child `scout` runs via `SO_PEERCRED`) so sensitive sessions skip Arize Phoenix spans and `.diablet/scouts/` disk logs, plus a discrete toggle and sidebar badge in `index.html`.
+- Per-session **deep purge** (`DELETE /api/sessions/{id}?purge=1`) and a native delete/purge confirmation dialog in `index.html` that immediately removes a session's exclusive local artifacts (compaction/rescue backups in `archive/`, `outputs/bash-*.log`, `media/*`, `uploads/*`, and `scouts/*.jsonl` linked via `session_id`), bypassing the 30-day storage retention window while protecting any file referenced by other sessions or `/fork`s (and refusing with `409` while any run is active).
+
+### Fixed
+- Scoped manual `/compact` UI state per session (`compactingSessions` map instead of a global `isCompacting` boolean) so users can freely switch sessions, create new chats, or jump via `Ctrl+K` while another session compacts in the background without overwriting the active view on completion.
+
 ## [2.0.3] - 2026-12-26
 
 ### Added
@@ -38,6 +47,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - OpenAI Chat Completions and native Responses API transports (KV-cache optimized), official **Sign in with ChatGPT** OAuth 2.0 PKCE, and dynamic thinking level discovery (`/props`, `/api/show`, `/models`) with automatic reset to `Auto`.
 - Defense-in-depth `diablet-gate` sidecar (`scratch`, read-only, anti-SSRF/anti-DNS-rebinding egress proxy, `internal: true` isolated network), scoped device keys (`/api/devices`), async `/api/tasks`, Git checkpoints/undo/worktrees, `.toolbox/INDEX.md` + `/commands`, and optional Arize Phoenix tracing over a private write-only Unix socket.
 
+[2.0.4]: https://github.com/shortestday/diablet/compare/v2.0.3...v2.0.4
 [2.0.3]: https://github.com/shortestday/diablet/compare/v2.0.2...v2.0.3
 [2.0.2]: https://github.com/shortestday/diablet/compare/v2.0.1...v2.0.2
 [2.0.1]: https://github.com/shortestday/diablet/compare/v2.0.0...v2.0.1

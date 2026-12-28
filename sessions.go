@@ -828,6 +828,7 @@ func (s *Server) createSession(req createSessionRequest) (SessionMeta, error) {
 		Model:         profile.Model,
 		PromptMode:    normalizePromptMode(req.PromptMode),
 		ThinkingLevel: initialThinking,
+		NoTrace:       req.NoTrace,
 		ProjectID:     proj.ID,
 		ProjectPath:   proj.Path,
 		CreatedAt:     now,
@@ -876,6 +877,7 @@ func (s *Server) createForkedSession(src SessionMeta, title string, msgs []Histo
 		ForkedFrom:    src.ID,
 		PromptMode:    normalizePromptMode(src.PromptMode),
 		ThinkingLevel: normalizeThinkingLevel(src.ThinkingLevel),
+		NoTrace:       src.NoTrace,
 		ProviderID:    src.ProviderID,
 		Model:         src.Model,
 	}
@@ -1566,6 +1568,9 @@ func (s *Server) handleSessionByID(w http.ResponseWriter, r *http.Request) {
 		if req.ThinkingLevel != nil {
 			s.sessions.Sessions[idx].ThinkingLevel = normalizeThinkingLevel(*req.ThinkingLevel)
 		}
+		if req.NoTrace != nil {
+			s.sessions.Sessions[idx].NoTrace = *req.NoTrace
+		}
 		s.sessions.Sessions[idx].UpdatedAt = time.Now().UTC().Format(time.RFC3339)
 		updated := s.sessions.Sessions[idx]
 		if err := s.saveSessionsIndexLocked(); err != nil {
@@ -1582,6 +1587,66 @@ func (s *Server) handleSessionByID(w http.ResponseWriter, r *http.Request) {
 		})
 
 	case http.MethodDelete:
+		purge := r.URL.Query().Get("purge") == "1" || strings.EqualFold(strings.TrimSpace(r.URL.Query().Get("purge")), "true")
+		if purge {
+			s.sessionsMu.Lock()
+			s.runMu.Lock()
+			s.scoutMu.Lock()
+			if len(s.activeRuns) > 0 || len(s.scoutActive) > 0 {
+				s.scoutMu.Unlock()
+				s.runMu.Unlock()
+				s.sessionsMu.Unlock()
+				writeJSON(w, http.StatusConflict, map[string]string{"error": "wait for active runs to finish before purging a session"})
+				return
+			}
+			idx := -1
+			for i := range s.sessions.Sessions {
+				if s.sessions.Sessions[i].ID == id {
+					idx = i
+					break
+				}
+			}
+			if idx == -1 {
+				s.scoutMu.Unlock()
+				s.runMu.Unlock()
+				s.sessionsMu.Unlock()
+				writeJSON(w, http.StatusNotFound, map[string]string{"error": "session not found"})
+				return
+			}
+			exclusiveFiles, err := s.collectSessionExclusiveArtifactsLocked(id)
+			if err != nil {
+				s.scoutMu.Unlock()
+				s.runMu.Unlock()
+				s.sessionsMu.Unlock()
+				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+				return
+			}
+			removed := s.sessions.Sessions[idx]
+			s.sessions.Sessions = append(s.sessions.Sessions[:idx], s.sessions.Sessions[idx+1:]...)
+			if err := s.saveSessionsIndexLocked(); err != nil {
+				// Restore index entry on persistence failure before touching files.
+				s.sessions.Sessions = append(s.sessions.Sessions[:idx], append([]SessionMeta{removed}, s.sessions.Sessions[idx:]...)...)
+				s.scoutMu.Unlock()
+				s.runMu.Unlock()
+				s.sessionsMu.Unlock()
+				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+				return
+			}
+			s.forgetStreamsLocked(id)
+			s.removeSessionFiles(id)
+			purged := s.removePurgeFiles(exclusiveFiles)
+			s.scoutMu.Unlock()
+			s.runMu.Unlock()
+			s.sessionsMu.Unlock()
+
+			writeJSON(w, http.StatusOK, map[string]any{
+				"deleted_id": id,
+				"sessions":   s.listSessionsSorted(""),
+				"purged":     purged,
+			})
+			return
+		}
+
 		s.sessionsMu.Lock()
 		if s.isSessionRunning(id) {
 			s.sessionsMu.Unlock()

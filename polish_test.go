@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -1190,4 +1191,238 @@ func TestScoutModelsDiscoveryAndOfflineFiltering(t *testing.T) {
 	if !found45 {
 		t.Fatalf("expected glm-4.5 when includeAll=true: %+v", resAll.Models)
 	}
+}
+
+func TestSessionPurgeExclusiveAndProtectsSharedFork(t *testing.T) {
+	s, _ := chatFixture(t, func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	})
+	s1, err := s.createSession(createSessionRequest{Title: "Sensitive"})
+	if err != nil {
+		t.Fatalf("create s1: %v", err)
+	}
+	s2, err := s.createSession(createSessionRequest{Title: "Forked"})
+	if err != nil {
+		t.Fatalf("create s2: %v", err)
+	}
+
+	mustWrite := func(path, content string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatalf("mkdir %s: %v", path, err)
+		}
+		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+			t.Fatalf("write %s: %v", path, err)
+		}
+	}
+
+	// Exclusive artifacts for s1 (fresh files, well within the 30-day retentionAge).
+	exclBackup := filepath.Join(s.sessionsArchiveDir(), s1.ID+"-20261228-111130.jsonl")
+	exclLog := filepath.Join(s.outputDir(), "bash-only-s1.log")
+	exclImg := filepath.Join(s.mediaDir(), "only-s1.png")
+	exclLogImg := filepath.Join(s.mediaDir(), "from-log-only-s1.png")
+	exclUpload := filepath.Join(s.cfg.WorkspaceAbs, "uploads", "only-s1.txt")
+	exclScoutUpload := filepath.Join(s.cfg.WorkspaceAbs, "uploads", "from-scout-s1.txt")
+	exclScout := filepath.Join(s.scoutDir(), "sc_1798000001_aaaaaaaaaaaa.jsonl")
+
+	// Shared artifacts referenced by s2 (must survive s1 purge).
+	sharedBackup := filepath.Join(s.sessionsArchiveDir(), s1.ID+"-20261228-100000.jsonl")
+	sharedLog := filepath.Join(s.outputDir(), "bash-shared.log")
+	sharedImg := filepath.Join(s.mediaDir(), "shared-fork.png")
+	sharedUpload := filepath.Join(s.cfg.WorkspaceAbs, "uploads", "shared-fork.txt")
+	otherScout := filepath.Join(s.scoutDir(), "sc_1798000002_bbbbbbbbbbbb.jsonl")
+
+	mustWrite(exclBackup, `{"role":"user","content":"backup with only-s1.txt"}`+"\n")
+	mustWrite(exclLog, "full output referencing DIABLET_IMAGE:/workspace/.diablet/media/from-log-only-s1.png\n")
+	mustWrite(exclImg, "png-bytes-1")
+	mustWrite(exclLogImg, "png-bytes-2")
+	mustWrite(exclUpload, "secret-upload")
+	mustWrite(exclScoutUpload, "scout-upload")
+	mustWrite(exclScout, fmt.Sprintf(`{"seq":1,"type":"start","id":"sc_1798000001_aaaaaaaaaaaa","session_id":%q,"prompt":"read from-scout-s1.txt"}`+"\n", s1.ID))
+
+	mustWrite(sharedBackup, `{"role":"user","content":"shared backup"}`+"\n")
+	mustWrite(sharedLog, "shared log content\n")
+	mustWrite(sharedImg, "shared-png")
+	mustWrite(sharedUpload, "shared-upload")
+	mustWrite(otherScout, fmt.Sprintf(`{"seq":1,"type":"start","id":"sc_1798000002_bbbbbbbbbbbb","session_id":%q,"prompt":"other scout"}`+"\n", s2.ID))
+
+	// Populate s1 history, memory, and state referencing both exclusive and shared files.
+	if _, err := s.appendSessionHistory(s1.ID, HistoryMessage{
+		Role:    "user",
+		Content: "Check only-s1.txt, shared-fork.txt, bash-only-s1.log, bash-shared.log",
+		Images: []MediaAttachment{
+			{MediaFile: "only-s1.png", URL: "/api/media/only-s1.png"},
+			{MediaFile: "shared-fork.png", URL: "/api/media/shared-fork.png"},
+		},
+	}); err != nil {
+		t.Fatalf("append s1: %v", err)
+	}
+	mustWrite(s.memoryPath(s1.ID), `{"role":"user","content":"memory copy"}`+"\n")
+	mustWrite(s.statePath(s1.ID, "usage"), `{"tokens":123}`)
+
+	// Populate s2 referencing all shared artifacts (including sharedBackup).
+	if _, err := s.appendSessionHistory(s2.ID, HistoryMessage{
+		Role:    "compact",
+		Content: "fork summary using shared-fork.txt and bash-shared.log",
+		Compact: &CompactMeta{BackupFile: filepath.Base(sharedBackup)},
+		Images:  []MediaAttachment{{MediaFile: "shared-fork.png", URL: "/api/media/shared-fork.png"}},
+	}); err != nil {
+		t.Fatalf("append s2: %v", err)
+	}
+
+	// While any active run exists, purge must refuse with 409 Conflict and delete nothing.
+	s.runMu.Lock()
+	s.activeRuns[s2.ID] = &ActiveRun{sessionID: s2.ID}
+	s.runMu.Unlock()
+	testRequest(t, s.handleSessionByID, http.MethodDelete, "/api/sessions/"+s1.ID+"?purge=1", nil, http.StatusConflict)
+	if _, err := os.Stat(exclBackup); err != nil {
+		t.Fatalf("expected exclBackup preserved on 409: %v", err)
+	}
+	s.runMu.Lock()
+	delete(s.activeRuns, s2.ID)
+	s.runMu.Unlock()
+
+	// Purge s1 while idle.
+	raw := testRequest(t, s.handleSessionByID, http.MethodDelete, "/api/sessions/"+s1.ID+"?purge=1", nil, http.StatusOK)
+	var resp struct {
+		DeletedID string             `json:"deleted_id"`
+		Purged    sessionPurgeReport `json:"purged"`
+	}
+	if err := json.Unmarshal([]byte(raw), &resp); err != nil {
+		t.Fatalf("decode purge response: %v", err)
+	}
+	if resp.DeletedID != s1.ID {
+		t.Fatalf("unexpected deleted_id: %q", resp.DeletedID)
+	}
+	if resp.Purged.Backups != 1 || resp.Purged.Outputs != 1 || resp.Purged.Images != 2 || resp.Purged.Uploads != 2 || resp.Purged.Scouts != 1 || resp.Purged.TotalFiles != 7 {
+		t.Fatalf("unexpected purge report: %+v", resp.Purged)
+	}
+
+	// All s1 files + exclusive artifacts must be gone.
+	for _, gone := range []string{
+		s.sessionFilePath(s1.ID), s.memoryPath(s1.ID), s.statePath(s1.ID, "usage"),
+		exclBackup, exclLog, exclImg, exclLogImg, exclUpload, exclScoutUpload, exclScout,
+	} {
+		if _, err := os.Stat(gone); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("expected %s to be deleted, stat err=%v", gone, err)
+		}
+	}
+
+	// All s2 files + shared artifacts must remain intact.
+	for _, kept := range []string{
+		s.sessionFilePath(s2.ID), sharedBackup, sharedLog, sharedImg, sharedUpload, otherScout,
+	} {
+		if _, err := os.Stat(kept); err != nil {
+			t.Fatalf("expected shared/other file %s to be preserved: %v", kept, err)
+		}
+	}
+}
+
+func TestSessionNoTraceSkipsPhoenixAndScoutPersistence(t *testing.T) {
+	var phoenixMu sync.Mutex
+	phoenixBatches := 0
+	phoenixSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		phoenixMu.Lock()
+		phoenixBatches++
+		phoenixMu.Unlock()
+		w.WriteHeader(http.StatusAccepted)
+	}))
+	defer phoenixSrv.Close()
+
+	s, _ := chatFixture(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"ok\"},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":10,\"completion_tokens\":2,\"total_tokens\":12}}\n\ndata: [DONE]\n\n")
+	})
+	s.tracer = newPhoenixTracer(phoenixSrv.URL, "diablet-test", phoenixSrv.Client().Transport)
+
+	// 1. Create session with no_trace=true and verify fork inherits no_trace=true.
+	bodyCreate := testRequest(t, s.handleSessions, http.MethodPost, "/api/sessions", createSessionRequest{
+		Title:   "Private",
+		NoTrace: true,
+	}, http.StatusCreated)
+	var created struct {
+		Session SessionMeta `json:"session"`
+	}
+	if err := json.Unmarshal([]byte(bodyCreate), &created); err != nil {
+		t.Fatalf("decode create: %v", err)
+	}
+	if !created.Session.NoTrace {
+		t.Fatalf("expected no_trace=true on created session")
+	}
+
+	// Run a chat turn on no_trace=true session -> 0 Phoenix spans.
+	testRequest(t, s.handleChat, http.MethodPost, "/api/chat", chatRequest{
+		SessionID: created.Session.ID,
+		Message:   "hello private",
+	}, http.StatusOK)
+
+	// Fork inherits no_trace=true.
+	upTo := 0
+	bodyFork := testRequest(t, s.handleSessionByID, http.MethodPost, "/api/sessions/"+created.Session.ID+"/fork", forkSessionRequest{
+		UpToIndex: &upTo,
+	}, http.StatusCreated)
+	var forked struct {
+		Session SessionMeta `json:"session"`
+	}
+	if err := json.Unmarshal([]byte(bodyFork), &forked); err != nil {
+		t.Fatalf("decode fork: %v", err)
+	}
+	if !forked.Session.NoTrace {
+		t.Fatalf("expected forked session to inherit no_trace=true")
+	}
+
+	// 2. Scout invoked with noTrace=true -> 0 Phoenix spans AND 0 scout .jsonl files on disk.
+	if _, status, err := s.executeScout(context.Background(), scoutRequest{
+		Prompt:          "private scout check",
+		parentSessionID: created.Session.ID,
+		noTrace:         true,
+	}, nil); err != nil || status != http.StatusOK {
+		t.Fatalf("private scout failed: status=%d err=%v", status, err)
+	}
+	time.Sleep(150 * time.Millisecond)
+	phoenixMu.Lock()
+	gotPrivateBatches := phoenixBatches
+	phoenixMu.Unlock()
+	if gotPrivateBatches != 0 {
+		t.Fatalf("expected 0 Phoenix batches for no_trace session + scout, got %d", gotPrivateBatches)
+	}
+	if entries, err := os.ReadDir(s.scoutDir()); err == nil && len(entries) != 0 {
+		t.Fatalf("expected 0 scout files persisted for noTrace scout, got %d", len(entries))
+	}
+
+	// 3. Toggle no_trace=false via PATCH, run normal scout with parentSessionID -> persists session_id and traces to Phoenix.
+	noTraceFalse := false
+	bodyPatch := testRequest(t, s.handleSessionByID, http.MethodPatch, "/api/sessions/"+created.Session.ID, patchSessionRequest{
+		NoTrace: &noTraceFalse,
+	}, http.StatusOK)
+	var patched struct {
+		Session SessionMeta `json:"session"`
+	}
+	if err := json.Unmarshal([]byte(bodyPatch), &patched); err != nil || patched.Session.NoTrace {
+		t.Fatalf("expected no_trace=false after PATCH: %s err=%v", bodyPatch, err)
+	}
+
+	scResp, status, err := s.executeScout(context.Background(), scoutRequest{
+		Prompt:          "normal scout check",
+		parentSessionID: created.Session.ID,
+		noTrace:         false,
+	}, nil)
+	if err != nil || status != http.StatusOK {
+		t.Fatalf("normal scout failed: status=%d err=%v", status, err)
+	}
+	okOwner, err := scoutBelongsToSession(s.scoutFilePath(scResp.ID), created.Session.ID)
+	if err != nil || !okOwner {
+		t.Fatalf("expected scout file to record parent session_id=%s (ok=%v err=%v)", created.Session.ID, okOwner, err)
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		phoenixMu.Lock()
+		n := phoenixBatches
+		phoenixMu.Unlock()
+		if n > 0 {
+			return
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+	t.Fatalf("expected Phoenix batch for normal scout, got 0")
 }

@@ -51,15 +51,17 @@ func configuredScoutMaxTimeoutSec() int {
 type peerPIDCtxKey struct{}
 
 type scoutRequest struct {
-	taskDevice    *device
-	accepted      chan<- taskTicket
-	parentProfile *ModelProfile // Local socket only, never decoded from JSON.
-	Prompt        string        `json:"prompt"`
-	Model         string        `json:"model,omitempty"`
-	ThinkingLevel string        `json:"thinking_level,omitempty"`
-	ProjectPath   string        `json:"project_path,omitempty"`
-	MaxSteps      int           `json:"max_steps,omitempty"`
-	TimeoutSec    int           `json:"timeout_sec,omitempty"`
+	taskDevice      *device
+	accepted        chan<- taskTicket
+	parentProfile   *ModelProfile // Local socket only, never decoded from JSON.
+	parentSessionID string        // Local socket only, never decoded from JSON.
+	noTrace         bool          // Local socket only, inherited from parent no_trace session.
+	Prompt          string        `json:"prompt"`
+	Model           string        `json:"model,omitempty"`
+	ThinkingLevel   string        `json:"thinking_level,omitempty"`
+	ProjectPath     string        `json:"project_path,omitempty"`
+	MaxSteps        int           `json:"max_steps,omitempty"`
+	TimeoutSec      int           `json:"timeout_sec,omitempty"`
 }
 
 type scoutResponse struct {
@@ -88,6 +90,7 @@ type scoutEvent struct {
 	Type        string `json:"type"` // start, step_start, bash_start, bash_done, done, stopped, error
 	Timestamp   string `json:"ts"`
 	RunID       string `json:"id"`
+	SessionID   string `json:"session_id,omitempty"`
 	Status      string `json:"status,omitempty"`
 	Prompt      string `json:"prompt,omitempty"`
 	Model       string `json:"model,omitempty"`
@@ -181,25 +184,43 @@ func (s *Server) requireAuthOrBearer(next http.HandlerFunc) http.HandlerFunc {
 
 // ---------- Model and project_path resolution for scout ----------
 
-// Use the calling session's selection even when Phoenix is disabled.
-func (s *Server) parentChatProfile(pid int) *ModelProfile {
+type parentChatInfo struct {
+	profile   ModelProfile
+	sessionID string
+	noTrace   bool
+}
+
+// Use the calling session's selection and trace policy even when Phoenix is disabled.
+func (s *Server) parentChatContext(pid int) *parentChatInfo {
 	s.runMu.Lock()
-	parents := make(map[int]ModelProfile)
+	parents := make(map[int]parentChatInfo)
 	for _, run := range s.activeRuns {
 		if run.pid > 0 {
-			parents[run.pid] = run.profile
+			parents[run.pid] = parentChatInfo{
+				profile:   run.profile,
+				sessionID: run.sessionID,
+				noTrace:   run.noTrace,
+			}
 		}
 	}
 	s.runMu.Unlock()
 	for depth := 0; pid > 1 && depth < 128 && len(parents) > 0; depth++ {
-		if profile, ok := parents[pid]; ok {
-			return &profile
+		if info, ok := parents[pid]; ok {
+			return &info
 		}
 		parent, err := readProcPPID(pid)
 		if err != nil || parent == pid {
 			break
 		}
 		pid = parent
+	}
+	return nil
+}
+
+func (s *Server) parentChatProfile(pid int) *ModelProfile {
+	if info := s.parentChatContext(pid); info != nil {
+		p := info.profile
+		return &p
 	}
 	return nil
 }
@@ -1007,19 +1028,25 @@ func (s *Server) executeScout(parentCtx context.Context, req scoutRequest, paren
 		return scoutResponse{}, http.StatusInternalServerError, fmt.Errorf("error reading prompt.txt: %w", err)
 	}
 
-	if err := os.MkdirAll(s.scoutDir(), 0o755); err != nil {
-		return scoutResponse{}, http.StatusInternalServerError, fmt.Errorf("error creating scouts directory: %w", err)
-	}
-
 	runID := generateScoutID()
-	tracePath := s.scoutFilePath(runID)
-	traceFile, err := os.OpenFile(tracePath, os.O_CREATE|os.O_EXCL|os.O_WRONLY|syscall.O_NOFOLLOW, 0o644)
-	if err != nil {
-		return scoutResponse{}, http.StatusInternalServerError, fmt.Errorf("error creating scout trace file: %w", err)
+	var tracePath string
+	var traceFile *os.File
+	if !req.noTrace {
+		if err := os.MkdirAll(s.scoutDir(), 0o755); err != nil {
+			return scoutResponse{}, http.StatusInternalServerError, fmt.Errorf("error creating scouts directory: %w", err)
+		}
+		tracePath = s.scoutFilePath(runID)
+		traceFile, err = os.OpenFile(tracePath, os.O_CREATE|os.O_EXCL|os.O_WRONLY|syscall.O_NOFOLLOW, 0o644)
+		if err != nil {
+			return scoutResponse{}, http.StatusInternalServerError, fmt.Errorf("error creating scout trace file: %w", err)
+		}
 	}
 	runCtx, cancel := context.WithTimeout(parentCtx, time.Duration(timeoutSec)*time.Second)
 
-	osTrace := newTraceBatch(s.tracer, parentTrace)
+	var osTrace *traceBatch
+	if !req.noTrace {
+		osTrace = newTraceBatch(s.tracer, parentTrace)
+	}
 	osPromptSHA := ""
 	if osTrace != nil {
 		if rawPrompt, pErr := s.readPrompt(); pErr == nil {
@@ -1048,8 +1075,10 @@ func (s *Server) executeScout(parentCtx context.Context, req scoutRequest, paren
 	if s.gitWriter != "" && (projectPath == s.gitWriter || isPathInsideBase(projectPath, s.gitWriter)) {
 		s.runMu.Unlock()
 		cancel()
-		_ = traceFile.Close()
-		_ = os.Remove(tracePath)
+		if traceFile != nil {
+			_ = traceFile.Close()
+			_ = os.Remove(tracePath)
+		}
 		return scoutResponse{}, http.StatusConflict, errors.New("a Git operation is already running on this project")
 	}
 	s.scoutMu.Lock()
@@ -1057,8 +1086,10 @@ func (s *Server) executeScout(parentCtx context.Context, req scoutRequest, paren
 		s.scoutMu.Unlock()
 		s.runMu.Unlock()
 		cancel()
-		_ = traceFile.Close()
-		_ = os.Remove(tracePath)
+		if traceFile != nil {
+			_ = traceFile.Close()
+			_ = os.Remove(tracePath)
+		}
 		return scoutResponse{}, http.StatusTooManyRequests, errScoutConcurrencyLimit
 	}
 	s.scoutActive[runID] = run
@@ -1099,6 +1130,7 @@ func (s *Server) executeScout(parentCtx context.Context, req scoutRequest, paren
 
 	s.emitScoutEvent(run, scoutEvent{
 		Type:        "start",
+		SessionID:   req.parentSessionID,
 		Status:      "running",
 		Prompt:      promptText,
 		Model:       profile.Model,
@@ -1885,7 +1917,10 @@ func (s *Server) startScoutUnixSocket() (*http.Server, net.Listener, error) {
 		}
 		var parentProfile *ModelProfile
 		if peerPID, ok := r.Context().Value(peerPIDCtxKey{}).(int); ok && peerPID > 0 {
-			parentProfile = s.parentChatProfile(peerPID)
+			if parent := s.parentChatContext(peerPID); parent != nil {
+				p := parent.profile
+				parentProfile = &p
+			}
 		}
 		includeAll := r.URL.Query().Get("all") == "1"
 		writeJSON(w, http.StatusOK, s.collectScoutModels(r.Context(), parentProfile, includeAll))
@@ -1918,10 +1953,17 @@ func (s *Server) startScoutUnixSocket() (*http.Server, net.Listener, error) {
 		if !decodeClientJSON(w, r, 2<<20, &req) {
 			return
 		}
-		req.parentProfile = s.parentChatProfile(peerPID)
+		if parent := s.parentChatContext(peerPID); parent != nil {
+			p := parent.profile
+			req.parentProfile = &p
+			req.parentSessionID = parent.sessionID
+			req.noTrace = parent.noTrace
+		}
 		var parentTrace *traceLink
-		if link, ok := s.lookupParentTraceForPID(peerPID); ok {
-			parentTrace = &link
+		if !req.noTrace {
+			if link, ok := s.lookupParentTraceForPID(peerPID); ok {
+				parentTrace = &link
+			}
 		}
 		resp, status, err := s.executeScout(r.Context(), req, parentTrace)
 		if err != nil {

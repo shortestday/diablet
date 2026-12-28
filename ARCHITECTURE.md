@@ -145,6 +145,7 @@ diablet/
 - **Budgets & Pauses:** `CHAT_MAX_STEPS`, `CHAT_MAX_SECONDS`, `CHAT_MAX_TOKENS`, `CHAT_MAX_COST_USD`. Exhaustion or server restart puts the session in `paused`/`interrupted` state resumable once via `continue_from`.
 - **Live Intervention:** `POST`/`DELETE /api/sessions/{id}/intervention` queues one literal steering message injected before the next model step without interrupting running commands.
 - **Compaction & Emergency Rescue:** `/compact` archives the full history to `.diablet/sessions/archive/` and synthesizes a dense handoff while keeping recent `assistant+tool` pairs intact. If an LLM call returns a context-overflow error, Diablet runs a guarded emergency compaction on `$DIABLET_MEMORY` while leaving the visible chat and Undo intact.
+- **Per-session `no_trace` & Deep Purge (`DELETE /api/sessions/{id}?purge=1`):** sessions can toggle `no_trace` (inherited on `/fork` and propagated to child `scout` runs via `SO_PEERCRED`) to skip Arize Phoenix spans and `.diablet/scouts/` disk logs; deleting with `?purge=1` while idle removes that session's exclusive backups, bash logs, images, uploads, and scout logs immediately (bypassing the 30-day storage retention window) while preserving any artifact referenced by another session or fork.
 
 ### 6.2 Real Vision (`media.go`)
 - Scans `bash` output for `DIABLET_IMAGE:<path>` **before** applying the 64 KiB inline preview cap (max 4 images/command, 5 MiB/file).
