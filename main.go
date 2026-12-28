@@ -339,6 +339,8 @@ type ActiveRun struct {
 
 // Server mantiene el estado del backend Diablet.
 type Server struct {
+	desktop desktopBridge
+
 	cfg        Config
 	httpClient *http.Client
 
@@ -2991,6 +2993,9 @@ func (srv *Server) routes(vncProxy http.Handler, vncLanding string) *http.ServeM
 	mux.HandleFunc("/api/storage", srv.requireAuth(srv.handleStorage))
 	mux.HandleFunc("/api/chat", srv.chatAccess(srv.handleChat))
 	mux.HandleFunc("/api/stop", srv.chatAccess(srv.handleStop))
+	mux.HandleFunc("GET /api/desktop/events", srv.requireAuthOrBearer(srv.desktop.events))
+	mux.HandleFunc("POST /api/desktop/reply", srv.requireAuthOrBearer(srv.desktop.reply))
+	mux.HandleFunc("GET /api/desktop/status", srv.requireAuthOrBearer(srv.desktop.status))
 	mux.HandleFunc("/api/scout", srv.requireAuthOrBearer(srv.handleScout))
 	mux.HandleFunc("/api/scout/runs", srv.requireAuthOrBearer(srv.handleScoutRuns))
 	mux.HandleFunc("/api/scout/runs/", srv.requireAuthOrBearer(srv.handleScoutRunSubroutes))

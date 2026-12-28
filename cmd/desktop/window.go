@@ -1,0 +1,16 @@
+package main
+
+import (
+	"context"
+
+	"diablet/internal/desktop"
+)
+
+// configure and run belong to the UI thread. read and stopSharing marshal
+// work back to it; a cancelled context must not affect a subsequent session.
+type window interface {
+	configure(*config) bool
+	run(config, func(bool))
+	read(context.Context, string) desktop.Reply
+	stopSharing(context.Context)
+}

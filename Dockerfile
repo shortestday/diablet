@@ -1,11 +1,14 @@
-# Stage 1: build static Diablet and scout binaries in pure Go (0 external deps)
+# Stage 1: build static Diablet, scout and desktop-tab binaries in pure Go (0 external deps)
 FROM golang:1.24-bookworm AS builder
 
 WORKDIR /src
-COPY go.mod devices.go tasks.go transfer.go git.go main.go auth.go models.go responses.go oauth.go sessions.go media.go memory.go output.go resources.go storage.go turns.go scout.go tracer.go ./
+COPY go.mod bridge.go devices.go tasks.go transfer.go git.go main.go auth.go models.go responses.go oauth.go sessions.go media.go memory.go output.go resources.go storage.go turns.go scout.go tracer.go ./
+COPY internal/desktop ./internal/desktop
+COPY cmd/desktop-tab ./cmd/desktop-tab
 COPY cmd/scout ./cmd/scout
 RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/diablet . \
-    && CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/scout ./cmd/scout
+    && CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/scout ./cmd/scout \
+    && CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/desktop-tab ./cmd/desktop-tab
 
 # Stage 2: Debian stable runtime + TigerVNC (Xvnc) + Openbox + Chromium + noVNC
 FROM debian:stable-slim
@@ -63,13 +66,14 @@ WORKDIR /app
 
 COPY --from=builder /out/diablet /app/diablet
 COPY --from=builder /out/scout /usr/local/bin/scout
+COPY --from=builder /out/desktop-tab /usr/local/bin/desktop-tab
 COPY index.html /app/index.html
 COPY prompt.txt /app/prompt.txt
 COPY prompt-b.txt /app/prompt-b.txt
 COPY start.sh /app/start.sh
 COPY README.md ARCHITECTURE.md BENCHMARKS.md SECURITY.md /app/docs/
 
-RUN chmod +x /app/diablet /app/start.sh /usr/local/bin/scout \
+RUN chmod +x /app/diablet /app/start.sh /usr/local/bin/scout /usr/local/bin/desktop-tab \
     && chown -R root:root /app/docs && chmod 755 /app/docs && chmod 644 /app/docs/*.md \
     && mkdir -p /config /projects /workspace/work /workspace/uploads /workspace/.toolbox /workspace/.diablet/chromium /workspace/.diablet/sessions/archive /workspace/.diablet/media /workspace/.diablet/scouts \
     && chown root:root /config && chmod 700 /config \
