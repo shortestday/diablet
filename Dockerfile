@@ -21,6 +21,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     curl \
     git \
     python3 \
+    python-is-python3 \
+    file \
     jq \
     ca-certificates \
     fonts-dejavu-core \
