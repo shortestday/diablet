@@ -117,7 +117,7 @@ func TestScanLogReferencesBoundary(t *testing.T) {
 }
 
 func TestPhoenixTracerUnixSocket(t *testing.T) {
-	sockDir, err := os.MkdirTemp("/tmp", "diab-phx-")
+	sockDir, err := os.MkdirTemp("", "diab-phx-")
 	if err != nil {
 		t.Fatal(err)
 	}

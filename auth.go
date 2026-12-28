@@ -10,9 +10,7 @@ import (
 	"fmt"
 	"io"
 	"log"
-	"net"
 	"net/http"
-	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -20,7 +18,7 @@ import (
 	"time"
 )
 
-// ---------- Silent Security (Master Key, 90d HMAC Cookie, CSWSH & PWA) ----------
+// ---------- Silent Security (Master Key, 90d HMAC Cookie & PWA) ----------
 
 const diabletIconSVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
   <defs>
@@ -71,7 +69,7 @@ const diabletManifestJSON = `{
 }
 `
 
-const diabletServiceWorkerJS = `// Minimal Diablet Service Worker: enables PWA install without interfering with SSE, /api/*, or /vnc/*
+const diabletServiceWorkerJS = `// Minimal Diablet Service Worker: enables PWA install without interfering with SSE, /api/*, or /preview/*
 self.addEventListener("install", (event) => {
   self.skipWaiting();
 });
@@ -98,7 +96,7 @@ self.addEventListener("fetch", (event) => {
   if (req.method !== "GET") return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
-  if (url.pathname.startsWith("/api/") || url.pathname.startsWith("/vnc")) return;
+  if (url.pathname.startsWith("/api/") || url.pathname.startsWith("/preview/")) return;
   const accept = req.headers.get("accept") || "";
   if (accept.includes("text/event-stream")) return;
   // Direct network pass-through (no aggressive caching on dynamic app)
@@ -226,56 +224,6 @@ func (s *Server) requireAuth(next http.HandlerFunc) http.HandlerFunc {
 		}
 		next(w, r)
 	}
-}
-
-func normalizeHostPort(scheme, hostport string) string {
-	hp := strings.ToLower(strings.TrimSpace(hostport))
-	if idx := strings.IndexByte(hp, ','); idx >= 0 {
-		hp = strings.TrimSpace(hp[:idx])
-	}
-	h, p, err := net.SplitHostPort(hp)
-	if err != nil {
-		return hp
-	}
-	if (scheme == "https" && p == "443") || (scheme == "http" && p == "80") {
-		return h
-	}
-	return net.JoinHostPort(h, p)
-}
-
-func isWebSocketUpgrade(r *http.Request) bool {
-	return strings.Contains(strings.ToLower(r.Header.Get("Upgrade")), "websocket")
-}
-
-func isValidWebSocketOrigin(r *http.Request) bool {
-	if !isWebSocketUpgrade(r) {
-		return true
-	}
-	origin := strings.TrimSpace(r.Header.Get("Origin"))
-	if origin == "" {
-		return false
-	}
-	u, err := url.Parse(origin)
-	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
-		return false
-	}
-	reqScheme := "http"
-	if isHTTPSRequest(r) {
-		reqScheme = "https"
-	}
-	if !strings.EqualFold(u.Scheme, reqScheme) {
-		return false
-	}
-	origNorm := normalizeHostPort(reqScheme, u.Host)
-	if origNorm == normalizeHostPort(reqScheme, r.Host) {
-		return true
-	}
-	if xfh := strings.TrimSpace(r.Header.Get("X-Forwarded-Host")); xfh != "" {
-		if origNorm == normalizeHostPort(reqScheme, xfh) {
-			return true
-		}
-	}
-	return false
 }
 
 func (s *Server) handleAuthStatus(w http.ResponseWriter, r *http.Request) {

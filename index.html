@@ -734,15 +734,15 @@
   .purge-check input { margin-top: .18rem; accent-color: var(--ember-hi); cursor: pointer; }
   .purge-note { margin: .65rem 0 0; color: var(--ink-dim); font-size: var(--fs-meta); line-height: 1.45; }
 
-  /* Lienzo. El documento noVNC siempre conserva su escala propia. */
+  /* Lienzo de miniapps locales. */
   .canvas-bar { background: var(--bg); }
   #btnChat { display: none; }
   #btnIntervene, #btnChat { color: var(--ember-hi); background: var(--ember-soft); }
   #interventionBar { display: flex; align-items: center; gap: .45rem; padding: 0 .45rem; font-size: var(--fs-ui); color: var(--ember-hi); }
   .canvas-url { flex: 1 1 8rem; background: #10100f; border-color: var(--line); }
   .canvas-body { flex: 1; min-height: 0; position: relative; }
-  .canvas-iframe { width: 100%; height: 100%; border: 0; display: none; }
-  .canvas-iframe.active { display: block; }
+  .canvas-iframe { width: 100%; height: 100%; border: 0; display: block; }
+  .divider.dragging + .pane-canvas iframe { pointer-events: none; }
   .canvas-placeholder {
     position: absolute;
     inset: 0;
@@ -1184,7 +1184,6 @@
   <symbol id="i-lock" viewBox="0 0 24 24"><path d="M7 10V7a5 5 0 1 1 10 0v3M6 10h12a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2Zm6 5v2"/></symbol>
   <symbol id="i-panel" viewBox="0 0 24 24"><path d="M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Zm4 0v16"/></symbol>
   <symbol id="i-canvas" viewBox="0 0 24 24"><path d="M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Zm10 0v16"/></symbol>
-  <symbol id="i-window" viewBox="0 0 24 24"><path d="M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2ZM3 9h18M6 6.5h.2m2.8 0h.2"/></symbol>
   <symbol id="i-star" viewBox="0 0 24 24"><path d="m12 2.8 2.85 5.85 6.46.94-4.68 4.56 1.1 6.43L12 17.55l-5.73 3.03 1.1-6.43-4.68-4.56 6.46-.94Z"/></symbol>
   <symbol id="i-settings" viewBox="0 0 24 24"><path d="m9.7 3.5.6-2h3.4l.6 2 2 .9 1.9-.94 2.4 2.4-.94 1.94.84 1.9 2 .6v3.4l-2 .6-.84 1.9.94 1.94-2.4 2.4-1.9-.94-2 .9-.6 2h-3.4l-.6-2-2-.9-1.9.94-2.4-2.4.94-1.94-.84-1.9-2-.6v-3.4l2-.6.84-1.9-.94-1.94 2.4-2.4 1.9.94Z M15.5 12a3.5 3.5 0 1 1-7 0 3.5 3.5 0 0 1 7 0Z"/></symbol>
   <symbol id="i-agents" viewBox="0 0 24 24"><path d="M14.75 5.5a2.75 2.75 0 1 1-5.5 0 2.75 2.75 0 0 1 5.5 0ZM8 18a2.75 2.75 0 1 1-5.5 0A2.75 2.75 0 0 1 8 18Zm13.5 0a2.75 2.75 0 1 1-5.5 0 2.75 2.75 0 0 1 5.5 0ZM12 8.25V12m-6.75 3.25V14a2 2 0 0 1 2-2h9.5a2 2 0 0 1 2 2v1.25"/></symbol>
@@ -1241,7 +1240,7 @@
     <div class="sessions-list" id="sessionsList"></div>
     <div class="sidebar-footer" id="sidebarFooter">
       <button class="sidebar-lock-btn" id="btnAlerts" type="button" aria-pressed="false" hidden></button>
-      <div class="scale-row" title="Scales text and UI only without scaling the noVNC browser">
+      <div class="scale-row" title="Scale text and UI without resizing the preview content">
         <span class="scale-label"><svg class="icon i-text" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><use href="#i-text"/></svg>Text</span>
         <div class="language-switch" role="group" aria-label="Language">
           <button type="button" data-lang="en" lang="en" aria-label="English" title="English">EN</button>
@@ -1251,7 +1250,7 @@
         <div class="scale-stepper">
           <button class="scale-btn" id="btnScaleDown" type="button" title="Decrease text size"><svg class="icon i-minus" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><use href="#i-minus"/></svg></button>
           <button class="scale-val" id="btnScaleReset" type="button" title="Reset to 100%">100%</button>
-          <button class="scale-btn" id="btnScaleUp" type="button" title="Increase text size (does not affect Chromium)"><svg class="icon i-plus" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><use href="#i-plus"/></svg></button>
+          <button class="scale-btn" id="btnScaleUp" type="button" title="Increase text size"><svg class="icon i-plus" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><use href="#i-plus"/></svg></button>
         </div>
       </div>
       <button class="sidebar-lock-btn" id="btnLockApp" type="button" title="Sign out and lock Diablet" hidden><svg class="icon i-lock" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><use href="#i-lock"/></svg>Lock</button>
@@ -1259,7 +1258,7 @@
   </aside>
   <div class="sidebar-backdrop" id="sidebarBackdrop" aria-hidden="true"></div>
 
-  <div class="workspace-split" id="workspaceSplit">
+  <div class="workspace-split canvas-hidden" id="workspaceSplit">
     <section class="pane-chat" id="paneChat">
       <header class="header">
         <div class="header-left">
@@ -1275,7 +1274,7 @@
             <svg class="icon i-agents" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><use href="#i-agents"/></svg><span class="subagents-dot" id="subagentsDot"></span>
             <span id="subagentsLabel">Scouts</span>
           </button>
-          <button class="icon-btn active" id="btnToggleCanvas" type="button" title="Toggle shared browser pane" aria-controls="paneCanvas"><svg class="icon i-canvas" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><use href="#i-canvas"/></svg>Canvas</button>
+          <button class="icon-btn" id="btnToggleCanvas" aria-expanded="false" type="button" title="Toggle local mini-app preview" aria-controls="paneCanvas"><svg class="icon i-canvas" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><use href="#i-canvas"/></svg>Canvas</button>
           <button class="icon-btn" id="btnReloadSession" type="button" title="Reload current session"><svg class="icon i-reload" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><use href="#i-reload"/></svg></button>
         </div>
       </header>
@@ -1360,16 +1359,14 @@
     <section class="pane-canvas" id="paneCanvas">
       <header class="canvas-bar">
         <button class="icon-btn" type="button" id="btnChat" aria-controls="paneChat">‹ Chat</button>
-        <button class="icon-btn" id="btnCanvasVnc" type="button" title="Return to shared Chromium browser (/vnc/)"><svg class="icon i-window" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><use href="#i-window"/></svg>Chromium</button>
-        <input type="text" id="canvasUrl" class="canvas-url" aria-label="Canvas URL" placeholder="Mini-app or local URL">
+        <input type="text" id="canvasUrl" class="canvas-url" aria-label="Local mini-app URL" placeholder="/preview/&lt;port&gt;/">
         <div class="canvas-actions">
           <button class="icon-btn" id="btnCanvasLoad" type="button">Load</button>
-          <button class="icon-btn" id="btnCanvasReload" type="button" title="Reload iframe"><svg class="icon i-reload" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><use href="#i-reload"/></svg></button>
-          <button class="icon-btn" id="btnCanvasClose" type="button" title="Close canvas page" aria-label="Close canvas page"><svg class="icon i-close" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><use href="#i-close"/></svg></button>
+          <button class="icon-btn" id="btnCanvasReload" type="button" title="Reload preview"><svg class="icon i-reload" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><use href="#i-reload"/></svg></button>
+          <button class="icon-btn" id="btnCanvasClose" type="button" title="Close preview" aria-label="Close preview"><svg class="icon i-close" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><use href="#i-close"/></svg></button>
         </div>
       </header>
       <div class="canvas-body">
-        <iframe id="canvasIframe" class="canvas-iframe" title="Diablet Shared Canvas" scrolling="no" allow="clipboard-read; clipboard-write; fullscreen"></iframe>
         <div id="canvasPlaceholder" class="canvas-placeholder">
           <svg class="canvas-art" viewBox="0 0 144 106" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">
             <g transform="rotate(-10 68 50)" opacity=".55">
@@ -1381,10 +1378,10 @@
             <path d="M51 55h20m-20 8h32m-32 8h13" opacity=".7"/>
             <path d="m93 64 6 26 6-7 9 10 5-5-10-9 8-5Z" fill="var(--bg-surface)" stroke="var(--ember-hi)" stroke-width="2"/>
           </svg>
-          <span class="tag">Shared Canvas</span>
-          <h3>Chromium ready</h3>
-          <p>Click <strong>Chromium</strong> to connect to the shared browser at <code>/vnc/</code> or paste a local mini-app URL.</p>
-          <p>When <code>PREVIEW_URL</code> is configured, the canvas opens automatically on startup.</p>
+          <span class="tag">Canvas</span>
+          <h3>Local mini-app preview</h3>
+          <p>Paste a local URL such as <code>http://localhost:8000/</code> or a path like <code>/preview/8000/</code>.</p>
+          <p>You can also open local links from the chat.</p>
         </div>
       </div>
     </section>
@@ -1698,11 +1695,11 @@
     "Create new project directory": "Crear una carpeta de proyecto",
     "New session": "Nueva sesión",
     "Projects": "Proyectos",
-    "Scales text and UI only without scaling the noVNC browser": "Ajustar el tamaño del texto y de la interfaz sin cambiar el navegador noVNC",
+    "Scale text and UI without resizing the preview content": "Ajustar el texto y la interfaz sin cambiar la escala de la vista previa",
     "Text": "Texto",
     "Decrease text size": "Reducir el tamaño del texto",
     "Reset to 100%": "Restablecer al 100 %",
-    "Increase text size (does not affect Chromium)": "Ampliar el texto (sin afectar a Chromium)",
+    "Increase text size": "Ampliar el texto",
     "Sign out and lock Diablet": "Cerrar sesión y bloquear Diablet",
     "Lock": "Bloquear",
     "Toggle sessions sidebar": "Mostrar u ocultar la barra de sesiones",
@@ -1711,7 +1708,7 @@
     "Ready": "Listo",
     "Inspect live and recent ephemeral subagents (scout)": "Ver subagentes temporales activos y recientes (scout)",
     "Scouts": "Subagentes",
-    "Toggle shared browser pane": "Mostrar u ocultar el navegador compartido",
+    "Toggle local mini-app preview": "Mostrar u ocultar la vista previa de miniapps locales",
     "Canvas": "Lienzo",
     "Reload current session": "Recargar la sesión actual",
     "Conversation": "Conversación",
@@ -1746,20 +1743,16 @@
     "Prompt mode: Normal (prompt.txt, fast) or Intense (prompt-b.txt, deep exploration)": "Modo del prompt: Normal (prompt.txt, rápido) o Intenso (prompt-b.txt, exploración en profundidad)",
     "Intense": "Intenso",
     "Drag to resize panes": "Arrastra para ajustar los paneles",
-    "Return to shared Chromium browser (/vnc/)": "Volver al navegador Chromium compartido (/vnc/)",
-    "Canvas URL": "URL del lienzo",
-    "Mini-app or local URL": "Miniapp o URL local",
+    "Local mini-app URL": "URL de la miniapp local",
+    "/preview/<port>/": "/preview/<puerto>/",
     "Load": "Cargar",
-    "Reload iframe": "Recargar el marco",
-    "Close canvas page": "Cerrar la página del lienzo",
-    "Diablet Shared Canvas": "Lienzo compartido de Diablet",
-    "Shared Canvas": "Lienzo compartido",
-    "Chromium ready": "Chromium listo",
+    "Reload preview": "Recargar vista previa",
+    "Close preview": "Cerrar vista previa",
+    "Local mini-app preview": "Vista previa de miniapps locales",
     "Click": "Pulsa",
-    "to connect to the shared browser at": "para conectarte al navegador compartido en",
-    "or paste a local mini-app URL.": "o pega la URL de una miniapp local.",
-    "When": "Con",
-    "is configured, the canvas opens automatically on startup.": "configurada, el lienzo se abre automáticamente al iniciar.",
+    "Paste a local URL such as": "Pega una URL local como",
+    "or a path like": "o una ruta como",
+    "You can also open local links from the chat.": "También puedes abrir enlaces locales desde el chat.",
     "Model Inventory": "Inventario de modelos",
     "Close": "Cerrar",
     "Default model for Scouts (subagents)": "Modelo predeterminado de los subagentes (scout)",
@@ -2110,7 +2103,7 @@
     " and verify the app is running.": " y verifica que la aplicación esté en marcha.",
     "Could not load ": "No se pudo cargar ",
     "Could not open miniapp. ": "No se pudo abrir la miniapp. ",
-    "Use an HTTP or HTTPS URL.": "Usa una URL HTTP o HTTPS.",
+    "Enter a local mini-app URL or /preview/<port>/.": "Introduce la URL de una miniapp local o /preview/<puerto>/.",
     " · step {0}/{1}": " · paso {0}/{1}",
     "{0} running": "{0} en curso",
     "No scout runs recorded yet.": "Aún no hay ejecuciones de scout registradas.",
@@ -2462,12 +2455,10 @@
   const elBtnSubagentStop = document.getElementById("btnSubagentStop");
   const elSubagentTimeline = document.getElementById("subagentTimeline");
 
-  const elBtnCanvasVnc = document.getElementById("btnCanvasVnc");
   const elCanvasUrl = document.getElementById("canvasUrl");
   const elBtnCanvasLoad = document.getElementById("btnCanvasLoad");
   const elBtnCanvasReload = document.getElementById("btnCanvasReload");
   const elBtnCanvasClose = document.getElementById("btnCanvasClose");
-  const elCanvasIframe = document.getElementById("canvasIframe");
   const elCanvasPlaceholder = document.getElementById("canvasPlaceholder");
 
   const activeStreams = new Map(); // One reader and its DOM fragment per session.
@@ -2730,8 +2721,6 @@
     renderModelsUI();
     resetIncompatibleThinkingIfNeeded();
   }
-  let defaultVncUrl = "/vnc/vnc.html?autoconnect=true&resize=remote&path=vnc/websockify";
-  let currentCanvasUrl = "";
   let modelsInventory = { active_id: "", scout_profile_id: "", scout_model: "", scout_thinking_level: "", models: [], favorites: [] };
   let currentPromptMode = "normal";
   let currentThinkingLevel = "";
@@ -3595,7 +3584,7 @@
     const sbCollapsed = mobile ? true : (localStorage.getItem(LS_SIDEBAR) === "1");
     setSidebarCollapsed(sbCollapsed, false);
 
-    showCanvas(!mobile && localStorage.getItem(LS_CANVAS) !== "1", false);
+    showCanvas(!mobile && !!preview && localStorage.getItem(LS_CANVAS) !== "1", false);
 
     const savedPct = parseFloat(localStorage.getItem(LS_SPLIT) || "");
     if (!Number.isNaN(savedPct) && savedPct >= 25 && savedPct <= 80) {
@@ -5322,23 +5311,7 @@
     }
   });
 
-  // ---------- Config and Models ----------
-
-  async function loadConfig() {
-    try {
-      const resp = await fetch("/api/config");
-      if (!resp.ok) return;
-      const cfg = await resp.json();
-      if (cfg.vnc_url) {
-        defaultVncUrl = cfg.vnc_url;
-      }
-      if (cfg.preview_url) {
-        loadCanvasURL(cfg.preview_url);
-      }
-    } catch (err) {
-      console.error("Failed to load config:", err);
-    }
-  }
+  // ---------- Models ----------
 
   function resetModelForm() {
     elMfId.value = "";
@@ -7202,11 +7175,12 @@
     }
   });
 
-  // ---------- Right pane: Chromium (noVNC) / iframe ----------
+  // ---------- Right pane: sandboxed local mini-app previews ----------
 
   function miniappURL(raw) {
     try {
-      const u = new URL(raw);
+      const local = raw.replace(/^\/preview\/(\d+)\//, "http://127.0.0.1:$1/");
+      const u = new URL(local);
       if (u.protocol === "http:" && ["localhost", "127.0.0.1"].includes(u.hostname) &&
           u.port && !u.username && !u.password) return u;
     } catch (_) {}
@@ -7275,14 +7249,14 @@
       return response;
     };
   }
-  async function loadMiniapp(base) {
+  async function loadMiniapp(base, url) {
     const frame = document.createElement("iframe");
-    frame.className = "canvas-iframe active";
+    frame.className = "canvas-iframe";
     frame.title = ui("Local miniapp on port ") + base.port;
     frame.sandbox = "allow-scripts";
     frame.referrerPolicy = "no-referrer";
-    const view = preview = { frame, base, controller: new AbortController() };
-    elCanvasIframe.after(frame);
+    const view = preview = { frame, base, url, controller: new AbortController() };
+    elCanvasPlaceholder.before(frame);
     const status = text => {
       frame.srcdoc = '<body style="background:#111110;color:#faf7f2;font:16px system-ui;padding:1rem">' + escapeHTML(text);
     };
@@ -7321,62 +7295,32 @@
     }
   }
 
-  function buildIframeSrc(url) {
-    if (url.startsWith("/vnc/")) {
-      const sep = url.includes("?") ? "&" : "?";
-      return url + sep + "_ts=" + Date.now();
-    }
-    return url;
-  }
-
   function loadCanvasURL(url) {
-    const clean = String(url || "").trim();
-    if (!clean) {
-      closeCanvas();
-      return;
-    }
+    const clean = url.trim();
     const local = miniappURL(clean);
-    try {
-      if (!["http:", "https:"].includes(new URL(clean, location.href).protocol)) throw new Error();
-    } catch (_) {
-      alert(ui("Use an HTTP or HTTPS URL."));
+    if (!local) {
+      alert(ui("Enter a local mini-app URL or /preview/<port>/."));
       return;
     }
     clearPreview();
-    currentCanvasUrl = clean;
-    const isVnc = clean.startsWith("/vnc/");
-    // Hide the internal /vnc/vnc.html?... path in the bar and highlight the Chromium button
-    elCanvasUrl.value = isVnc ? "" : clean;
-    elBtnCanvasVnc.classList.toggle("active", isVnc);
-    elCanvasIframe.src = local ? "about:blank" : buildIframeSrc(clean);
-    elCanvasIframe.classList.toggle("active", !local);
-    elCanvasPlaceholder.style.display = "none";
-    if (local) loadMiniapp(local);
+    elCanvasUrl.value = clean;
+    elCanvasPlaceholder.hidden = true;
+    loadMiniapp(local, clean);
   }
 
   function closeCanvas() {
     clearPreview();
-    currentCanvasUrl = "";
     elCanvasUrl.value = "";
-    elBtnCanvasVnc.classList.remove("active");
-    elCanvasIframe.src = "about:blank";
-    elCanvasIframe.classList.remove("active");
-    elCanvasPlaceholder.style.display = "";
+    elCanvasPlaceholder.hidden = false;
+    showCanvas(false);
   }
 
-  elBtnCanvasVnc.addEventListener("click", () => loadCanvasURL(defaultVncUrl));
-  elBtnCanvasLoad.addEventListener("click", () => {
-    const target = elCanvasUrl.value.trim() || defaultVncUrl;
-    loadCanvasURL(target);
-  });
+  elBtnCanvasLoad.addEventListener("click", () => loadCanvasURL(elCanvasUrl.value));
   elCanvasUrl.addEventListener("keydown", (e) => {
-    if (e.key === "Enter") {
-      const target = elCanvasUrl.value.trim() || defaultVncUrl;
-      loadCanvasURL(target);
-    }
+    if (e.key === "Enter") loadCanvasURL(elCanvasUrl.value);
   });
   elBtnCanvasReload.addEventListener("click", () => {
-    if (currentCanvasUrl) loadCanvasURL(currentCanvasUrl);
+    if (preview) loadCanvasURL(preview.url);
   });
   elBtnCanvasClose.addEventListener("click", closeCanvas);
 
@@ -7386,7 +7330,6 @@
   elDivider.addEventListener("mousedown", (e) => {
     dragging = true;
     elDivider.classList.add("dragging");
-    elCanvasIframe.style.pointerEvents = "none";
     e.preventDefault();
   });
   window.addEventListener("mousemove", (e) => {
@@ -7401,7 +7344,6 @@
     if (!dragging) return;
     dragging = false;
     elDivider.classList.remove("dragging");
-    elCanvasIframe.style.pointerEvents = "";
     if (lastSplitPct !== null) {
       localStorage.setItem(LS_SPLIT, lastSplitPct.toFixed(2));
     }
@@ -7833,7 +7775,7 @@
   async function bootstrapApp() {
     appBootstrapped = true;
     renderAlerts();
-    await Promise.all([loadConfig(), loadModels(), loadProjects()]);
+    await Promise.all([loadModels(), loadProjects()]);
     await loadSessionsAndRestore();
     refreshScoutRuns();
     scheduleScoutPoll();
@@ -7918,7 +7860,7 @@
     }
   }
 
-  // Independent text/UI scale (does not affect Chromium noVNC iframe)
+  // Independent text/UI scale (does not affect preview content)
   const LS_UI_SCALE = "diablet_ui_scale";
   const UI_SCALE_STEPS = [0.9, 1, 1.15, 1.25, 1.4, 1.5, 1.6, 1.65, 1.8, 2];
   let currentUiScale = 1;
@@ -7965,7 +7907,7 @@
         return;
       }
 
-      // Refresh controls only. Keep drafts, stream cursors, queues and the browser intact.
+      // Refresh controls only. Keep drafts, stream cursors, queues and the preview intact.
       const project = elProjectSelect.value;
       renderProjectsSelect();
       elProjectSelect.value = project;

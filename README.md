@@ -2,16 +2,16 @@
 
 **English** · [Español](./README.es.md)
 
-**A self-hosted AI coding workspace with zero external code dependencies.** Pure Go stdlib + one native `index.html`, packaged in Docker with a live Chromium browser canvas. Give any frontier or local LLM **one universal tool (`bash`)**, **transparent editable JSONL memory**, a **shared browser** you can watch and control from desktop or phone, and a **hardened egress ring**—inspired by **[The Bitter Lesson](http://www.incompleteideas.net/IncIdeas/BitterLesson.html)** (Rich Sutton) and **[Microsoft Research's FreeHand](https://github.com/microsoft/FreeHand)**.
+**A self-hosted AI coding workspace with zero external code dependencies.** Pure Go stdlib + one native `index.html`, packaged in Docker with headless Chromium. Give any frontier or local LLM **one universal tool (`bash`)**, **transparent editable JSONL memory**, **local mini-app previews** on desktop or phone, and a **hardened egress ring**—inspired by **[The Bitter Lesson](http://www.incompleteideas.net/IncIdeas/BitterLesson.html)** (Rich Sutton) and **[Microsoft Research's FreeHand](https://github.com/microsoft/FreeHand)**.
 
 <p align="center">
-  <img src="./docs/demo.gif" alt="Diablet live demo: agent builds a local latency monitor via bash, opens it in the shared Chromium canvas, and inspects it visually with DIABLET_IMAGE" width="100%">
+  <img src="./docs/demo.gif" alt="Diablet live demo: agent builds a local latency monitor via bash, opens it in Canvas, and inspects it visually with DIABLET_IMAGE" width="100%">
 </p>
 
 - **0 backend dependencies:** pure Go standard library (`go.mod` has zero `require` entries).
 - **0 frontend dependencies:** one self-contained `index.html` with native HTML, CSS, JS, SSE, `<dialog>`, and PWA support.
 - **1 universal tool (`bash`):** configurable timeouts (`timeout_seconds`), strict env allowlist (never inherits API keys or master tokens), running as unprivileged `AGENT_UID:AGENT_GID`.
-- **Shared live browser canvas:** TigerVNC (`Xvnc` with dynamic `resize=remote`) + Openbox + Chromium (CDP on `127.0.0.1:9222`) + noVNC behind a pure-Go `/vnc/` reverse proxy (which strips auth headers from the unprivileged graphical stack), plus an authenticated `/preview/<port>/` mini-app viewer for mobile and desktop.
+- **Browsing and local previews:** the agent controls headless Chromium via CDP (`127.0.0.1:9222`). Open Canvas to preview a local app at `/preview/<port>/` on desktop or mobile. Browse interactively with [diablet-desktop](./cmd/desktop/README.md); `desktop-tab` can read the active tab only when you enable sharing.
 - **Real vision from `bash` (`DIABLET_IMAGE:`):** printing `DIABLET_IMAGE:/path/to/shot.png` saves the image to `$WORKSPACE/.diablet/media/`, displays a thumbnail + lightbox in the chat, and injects it visually into multimodal models.
 - **Editable working memory & resilient context:** visible chat lives in `$WORKSPACE/.diablet/sessions/<id>.jsonl`; the model's editable working copy lives in `$DIABLET_MEMORY`. Includes `/compact`, automatic emergency rescue on context overflow, and a live Context / Usage / Files / Git / Keys inspector.
 - **Ephemeral subagent (`scout`):** Unix-native subagent CLI (`/usr/local/bin/scout` over `/tmp/diablet-scout.sock`) and HTTP API (`/api/scout`) with best-effort depth-1 recursion guard (`SO_PEERCRED` + `/proc/<pid>/stat`), hard 2-concurrent ceiling, live viewer modal, and dedicated worker model selection.
@@ -118,11 +118,11 @@ On screens `<= 860px`, Diablet starts directly in chat view with full-screen Cha
 
 Diablet uses **deterministic OS and network isolation** instead of per-command confirmation prompts:
 
-- **What it protects:** `/config` (`auth.token`, `models.json`, `devices.json`) is `root:root 0700` (`0600` files) and unreachable from `bash` or Chromium; the `/vnc/` proxy strips auth headers before reaching `websockify`; `diablet` runs on an `internal: true` Docker network behind `diablet-gate` (`scratch`, `read_only`, `65534:65534`), blocking RFC 1918 LAN, Tailscale/CGNAT (`100.64.0.0/10`), loopback, cloud metadata (`169.254.0.0/16`), and DNS rebinding with `HTTP 403`. *(Bind host services to `127.0.0.1` so they do not listen on Docker bridge gateway IPs.)* Verify anytime with `./scripts/verify_isolation.sh`.
+- **What it protects:** `/config` (`auth.token`, `models.json`, `devices.json`) is `root:root 0700` (`0600` files) and unreachable from `bash` or Chromium; `/preview/` keeps operator credentials out of mini-apps; `diablet` runs on an `internal: true` Docker network behind `diablet-gate` (`scratch`, `read_only`, `65534:65534`), blocking RFC 1918 LAN, Tailscale/CGNAT (`100.64.0.0/10`), loopback, cloud metadata (`169.254.0.0/16`), and DNS rebinding with `HTTP 403`. *(Bind host services to `127.0.0.1` so they do not listen on Docker bridge gateway IPs.)* Verify anytime with `./scripts/verify_isolation.sh`.
 - **What it does NOT protect against (know the boundaries):**
   - The agent runs **autonomous `bash` with public Internet egress**—prompt injection from untrusted repos or websites can read/modify anything mounted in `/workspace` or `/projects` or send it to a public server.
   - **Never mount `$HOME`, `~/.ssh`, `~/.aws`, or secret folders** into `PROJECTS_HOST_DIR` (`/projects`), and always use dedicated directories for `WORKSPACE_HOST_DIR` and `CONFIG_HOST_DIR` (if placed inside this repo under custom names, ensure they are excluded from Git and `.dockerignore`).
-  - **Do not sign into personal accounts** inside the shared Chromium canvas (`/workspace/.diablet/chromium` is readable by `bash`).
+  - **Do not sign into personal accounts** in the agent’s Chromium browser (`/workspace/.diablet/chromium` is readable by `bash`).
   - **Single-operator sandbox, not multi-tenant or a malware VM:** all `bash` commands share one `AGENT_UID` inside a Docker container sharing the host kernel.
 
 Read [SECURITY.md](./SECURITY.md) for the complete threat model and private vulnerability reporting instructions.
@@ -216,7 +216,7 @@ go run .
 | `WORKSPACE_HOST_DIR` | `./workspace` | Host directory mounted at `/workspace` inside Docker |
 | `CONFIG_HOST_DIR` | `./config` | Host directory (`0700`) mounted at `/config` for secrets & inventory |
 | `PROJECTS_HOST_DIR` | `./projects` | Host directory mounted at `/projects` inside Docker (never mount `$HOME`) |
-| `AGENT_UID` / `AGENT_GID` | `1000` / `1000` | UID/GID for `bash`, Chromium, Xvnc, and websockify |
+| `AGENT_UID` / `AGENT_GID` | `1000` / `1000` | UID/GID for `bash` and headless Chromium |
 | `MEM_LIMIT` / `CPU_LIMIT` / `PIDS_LIMIT` | `4g` / `2.0` / `512` | Docker container memory, CPU, and process/thread limits |
 | `API_BASE_URL` / `API_KEY` / `MODEL` | OpenAI / *(empty)* / `gpt-4o-mini` | Initial seed profile if `/config/models.json` does not exist yet |
 | `CHAT_MAX_STEPS` | `100` | Max steps per turn or continuation (`1..10000`) |

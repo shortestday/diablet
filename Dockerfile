@@ -10,17 +10,13 @@ RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/diablet
     && CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/scout ./cmd/scout \
     && CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/desktop-tab ./cmd/desktop-tab
 
-# Stage 2: Debian stable runtime + TigerVNC (Xvnc) + Openbox + Chromium + noVNC
+# Stage 2: Debian stable runtime + headless Chromium
 FROM debian:stable-slim
 
 ENV DEBIAN_FRONTEND=noninteractive
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    tigervnc-standalone-server \
-    openbox \
     chromium \
-    novnc \
-    websockify \
     bash \
     curl \
     git \
@@ -39,28 +35,9 @@ RUN if [ -n "$EXTRA_APT_PACKAGES" ]; then \
     && rm -rf /var/lib/apt/lists/*; \
     fi
 
-# Default unprivileged user for bash, Xvnc, openbox, Chromium, and websockify
+# Default unprivileged user for bash and headless Chromium
 # (start.sh aligns UID/GID with AGENT_UID/AGENT_GID on startup)
 RUN groupadd -g 1000 agent && useradd -m -u 1000 -g 1000 -s /bin/bash agent
-
-# Hide the noVNC floating control bar and status notices
-RUN python3 -c 'p="/usr/share/novnc/vnc.html"; s=open(p).read(); css="<style>#noVNC_control_bar_anchor, #noVNC_control_bar_anchor.noVNC_vcenter, #noVNC_control_bar, #noVNC_control_bar_handle, #noVNC_hint_anchor, #noVNC_status { display: none !important; visibility: hidden !important; pointer-events: none !important; } html, body, #noVNC_container { margin: 0 !important; padding: 0 !important; background: #0d1117 !important; border-radius: 0 !important; overflow: hidden !important; }</style>\n</head>"; assert "</head>" in s; open(p,"w").write(s.replace("</head>", css, 1))'
-
-# Minimal Openbox config: borderless maximized windows
-RUN mkdir -p /etc/xdg/openbox && cat <<'EOF' >/etc/xdg/openbox/rc.xml
-<?xml version="1.0" encoding="UTF-8"?>
-<openbox_config xmlns="http://openbox.org/3.4/rc">
-  <desktops>
-    <number>1</number>
-  </desktops>
-  <applications>
-    <application class="*">
-      <decor>no</decor>
-      <maximized>true</maximized>
-    </application>
-  </applications>
-</openbox_config>
-EOF
 
 WORKDIR /app
 
@@ -88,11 +65,8 @@ ENV HOST=0.0.0.0 \
     PROMPT_FILE=/app/prompt.txt \
     PROMPT_INTENSE_FILE=/app/prompt-b.txt \
     INDEX_FILE=/app/index.html \
-    VNC_TARGET=http://127.0.0.1:6080 \
-    PREVIEW_URL="/vnc/vnc.html?autoconnect=true&resize=remote&path=vnc/websockify" \
     AGENT_UID=1000 \
-    AGENT_GID=1000 \
-    DISPLAY=:99
+    AGENT_GID=1000
 
 EXPOSE 8080
 

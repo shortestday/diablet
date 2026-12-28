@@ -31,7 +31,7 @@ func serviceTest(t *testing.T, provider http.HandlerFunc) *deviceTest {
 	if err := s.initAuth(); err != nil {
 		t.Fatal(err)
 	}
-	f := &deviceTest{t: t, s: s, mux: s.routes(http.NotFoundHandler(), "/vnc/")}
+	f := &deviceTest{t: t, s: s, mux: s.routes()}
 	f.admin = f.login(string(s.authToken))
 	return f
 }
@@ -95,7 +95,7 @@ func TestDevicePermissions(t *testing.T) {
 	_, other := f.issue("chat")
 	otherID := f.session("Bearer " + other)
 	for _, auth := range []string{"Bearer " + key, cookie} {
-		for _, url := range []string{"/api/models", "/api/config", "/api/devices", "/api/projects", "/api/scout/runs", "/api/git", "/api/sessions/search", "/api/stats", "/api/history", "/api/media/test", "/preview/9999/", "/vnc/"} {
+		for _, url := range []string{"/api/models", "/api/config", "/api/devices", "/api/projects", "/api/scout/runs", "/api/git", "/api/sessions/search", "/api/stats", "/api/history", "/api/media/test", "/preview/9999/", "/api/desktop/status"} {
 			f.request("GET", url, auth, nil, 401)
 		}
 		f.request("POST", "/api/scout", auth, nil, 401)
@@ -161,7 +161,7 @@ func TestDeviceRevocation(t *testing.T) {
 			t.Fatal(err)
 		}
 		f.s = s
-		f.mux = s.routes(http.NotFoundHandler(), "/vnc/")
+		f.mux = s.routes()
 	}
 	restart()
 	f.request("GET", "/api/sessions/"+sid, cookie, nil, 200)
@@ -367,7 +367,7 @@ func TestDeviceTaskErrorsAndExpiry(t *testing.T) {
 	if err := restart.initAuth(); err != nil {
 		t.Fatal(err)
 	}
-	f.mux = restart.routes(http.NotFoundHandler(), "/")
+	f.mux = restart.routes()
 	f.request("GET", "/api/tasks/"+id, "Bearer "+key, nil, 404)
 }
 

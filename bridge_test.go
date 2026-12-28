@@ -23,7 +23,7 @@ func desktopServer() *Server { return &Server{authEnabled: true, authToken: []by
 
 func TestDesktopAuth(t *testing.T) {
 	s := desktopServer()
-	mux := s.routes(nil, "")
+	mux := s.routes()
 	for endpoint, method := range map[string]string{"events": "GET", "reply": "POST", "status": "GET"} {
 		w := httptest.NewRecorder()
 		mux.ServeHTTP(w, httptest.NewRequest(method, "/api/desktop/"+endpoint, nil))
@@ -108,7 +108,7 @@ func postDesktop(t *testing.T, s *Server, body []byte, code int) {
 	req := httptest.NewRequest("POST", "/api/desktop/reply", bytes.NewReader(body))
 	req.Header.Set("Authorization", "Bearer test-key")
 	w := httptest.NewRecorder()
-	s.routes(nil, "").ServeHTTP(w, req)
+	s.routes().ServeHTTP(w, req)
 	if w.Code != code {
 		t.Fatalf("reply: got %d %s, expected %d", w.Code, w.Body, code)
 	}
@@ -116,7 +116,7 @@ func postDesktop(t *testing.T, s *Server, body []byte, code int) {
 
 func TestDesktopRoundTrip(t *testing.T) {
 	s := desktopServer()
-	server := httptest.NewServer(s.routes(nil, ""))
+	server := httptest.NewServer(s.routes())
 	t.Cleanup(server.Close)
 	stream := connectDesktop(t, server)
 	status := httptest.NewRecorder()
@@ -149,7 +149,7 @@ func TestDesktopRoundTrip(t *testing.T) {
 
 func TestDesktopReplaceAndTimeout(t *testing.T) {
 	s := desktopServer()
-	server := httptest.NewServer(s.routes(nil, ""))
+	server := httptest.NewServer(s.routes())
 	t.Cleanup(server.Close)
 	first := connectDesktop(t, server)
 	id, old := readDesktop(t, context.Background(), s, first, "text")

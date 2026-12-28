@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-export DISPLAY=:99
-
 AGENT_UID="${AGENT_UID:-1000}"
 AGENT_GID="${AGENT_GID:-1000}"
 
@@ -84,16 +82,14 @@ for leaf in /workspace/work /workspace/uploads /workspace/.toolbox \
   chown "$AGENT_UID:$AGENT_GID" "$leaf"
 done
 
-# Prepare X11 socket and private per-boot agent temp logs
-mkdir -p /tmp/.X11-unix
-chmod 1777 /tmp/.X11-unix
+# Private per-boot agent logs
 rm -rf /tmp/diablet-agent
 mkdir -p /tmp/diablet-agent
 chown "$AGENT_UID:$AGENT_GID" /tmp/diablet-agent
 chmod 700 /tmp/diablet-agent
 
 # Clean stale locks after restarts with a persistent /workspace volume
-rm -f /tmp/.X99-lock /tmp/.X11-unix/X99 /tmp/diablet-scout.sock
+rm -f /tmp/diablet-scout.sock
 rm -f /workspace/.diablet/chromium/SingletonLock \
       /workspace/.diablet/chromium/SingletonSocket \
       /workspace/.diablet/chromium/SingletonCookie
@@ -101,9 +97,9 @@ rm -f /workspace/.diablet/chromium/SingletonLock \
 run_as_agent() {
   local log_file="$1"
   shift
-  setpriv --reuid="$AGENT_UID" --regid="$AGENT_GID" --clear-groups -- \
-    env -i HOME=/home/agent USER=agent LOGNAME=agent DISPLAY=:99 LANG=C.UTF-8 PATH="$PATH" \
-      HTTP_PROXY="${HTTP_PROXY:-}" HTTPS_PROXY="${HTTPS_PROXY:-}" NO_PROXY="${NO_PROXY:-}" \
+  exec setpriv --reuid="$AGENT_UID" --regid="$AGENT_GID" --clear-groups -- \
+    env -i HOME=/home/agent USER=agent LOGNAME=agent LANG=C.UTF-8 PATH="$PATH" \
+      HTTP_PROXY="$CHROMIUM_PROXY" HTTPS_PROXY="${HTTPS_PROXY:-}" NO_PROXY="${NO_PROXY:-}" \
       http_proxy="${http_proxy:-}" https_proxy="${https_proxy:-}" no_proxy="${no_proxy:-}" \
       sh -c 'log="$1"; shift; exec "$@" >"$log" 2>&1' _ "$log_file" "$@"
 }
@@ -118,55 +114,13 @@ cleanup() {
 }
 trap cleanup SIGTERM SIGINT EXIT
 
-wait_for_port() {
-  local port="$1"
-  local label="$2"
-  local attempts=0
-  while ! (echo >/dev/tcp/127.0.0.1/"$port") 2>/dev/null; do
-    attempts=$((attempts + 1))
-    if [ "$attempts" -ge 50 ]; then
-      echo "[start.sh] ERROR: timeout waiting for $label on 127.0.0.1:$port" >&2
-      exit 1
-    fi
-    sleep 0.2
-  done
-}
-
-echo "[start.sh] 1/5 Starting TigerVNC Xvnc :99 as agent (${AGENT_UID}:${AGENT_GID})..."
-run_as_agent /tmp/diablet-agent/xvnc.log Xvnc :99 \
-  -geometry 1280x800 \
-  -depth 24 \
-  -rfbport 5900 \
-  -localhost yes \
-  -SecurityTypes None &
-PIDS+=($!)
-
-for _ in $(seq 1 50); do
-  if [ -S /tmp/.X11-unix/X99 ]; then
-    break
-  fi
-  sleep 0.2
-done
-if [ ! -S /tmp/.X11-unix/X99 ]; then
-  echo "[start.sh] ERROR: Xvnc did not create /tmp/.X11-unix/X99" >&2
-  cat /tmp/diablet-agent/xvnc.log >&2 || true
-  exit 1
-fi
-wait_for_port 5900 "Xvnc"
-
-echo "[start.sh] 2/5 Starting window manager (openbox) as agent..."
-run_as_agent /tmp/diablet-agent/openbox.log openbox --config-file /etc/xdg/openbox/rc.xml &
-PIDS+=($!)
-sleep 0.5
-
 CHROMIUM_PROXY="${HTTP_PROXY:-http://diablet-gate:3128}"
-echo "[start.sh] 3/5 Starting maximized Chromium (--test-type, CDP 127.0.0.1:9222, proxy=${CHROMIUM_PROXY}) as agent..."
+echo "[start.sh] 1/2 Starting headless Chromium (CDP 127.0.0.1:9222) as agent (${AGENT_UID}:${AGENT_GID})..."
 run_as_agent /tmp/diablet-agent/chromium.log chromium \
+  --headless=new \
   --no-sandbox \
-  --test-type \
   --disable-dev-shm-usage \
   --disable-gpu \
-  --start-maximized \
   --no-first-run \
   --no-default-browser-check \
   --disable-sync \
@@ -178,25 +132,22 @@ run_as_agent /tmp/diablet-agent/chromium.log chromium \
   --remote-debugging-port=9222 \
   --proxy-server="$CHROMIUM_PROXY" \
   --proxy-bypass-list="localhost;127.0.0.1" \
+  --window-size=1280,800 \
   about:blank &
 PIDS+=($!)
 
-for _ in $(seq 1 75); do
-  if curl -sf http://127.0.0.1:9222/json/version >/dev/null 2>&1; then
+for ((attempt=1; ; attempt++)); do
+  if curl --noproxy '*' -sf --max-time 1 http://127.0.0.1:9222/json/version >/dev/null; then
     break
+  fi
+  if ((attempt >= 75)); then
+    echo "[start.sh] ERROR: timeout waiting for Chromium CDP on 127.0.0.1:9222" >&2
+    exit 1
   fi
   sleep 0.2
 done
-if ! curl -sf http://127.0.0.1:9222/json/version >/dev/null 2>&1; then
-  echo "[start.sh] WARN: CDP 127.0.0.1:9222 was slow to respond; continuing..." >&2
-fi
 
-echo "[start.sh] 4/5 Starting websockify/noVNC on 127.0.0.1:6080 as agent..."
-run_as_agent /tmp/diablet-agent/websockify.log websockify --web=/usr/share/novnc 127.0.0.1:6080 127.0.0.1:5900 &
-PIDS+=($!)
-wait_for_port 6080 "websockify"
-
-echo "[start.sh] 5/5 Starting Diablet v2.0 on ${HOST:-0.0.0.0}:${PORT:-8080} (bash with UID=${AGENT_UID} GID=${AGENT_GID})..."
+echo "[start.sh] 2/2 Starting Diablet v2.0 on ${HOST:-0.0.0.0}:${PORT:-8080} (bash with UID=${AGENT_UID} GID=${AGENT_GID})..."
 /app/diablet &
 DIABLET_PID=$!
 PIDS+=("$DIABLET_PID")

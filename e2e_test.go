@@ -16,7 +16,7 @@ import (
 	"time"
 )
 
-func TestE2EAuthCookieCSWSHAndPWA(t *testing.T) {
+func TestE2EAuthCookieAndPWA(t *testing.T) {
 	dir := t.TempDir()
 	tokenFile := filepath.Join(dir, "auth.token")
 	const masterToken = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
@@ -94,24 +94,15 @@ func TestE2EAuthCookieCSWSHAndPWA(t *testing.T) {
 		t.Fatalf("esperaba 200 con cookie válida, obtuvo %d", recAuth.Code)
 	}
 
-	// 4. WebSocket CSWSH: Origin cruzado debe devolver 403 aunque tenga cookie válida.
-	wsProtected := s.requireAuth(func(w http.ResponseWriter, r *http.Request) {
-		if isWebSocketUpgrade(r) && !isValidWebSocketOrigin(r) {
-			writeJSON(w, http.StatusForbidden, map[string]string{"error": "origin no permitido"})
-			return
-		}
-		w.WriteHeader(http.StatusOK)
-	})
-	recCSWSH := httptest.NewRecorder()
-	reqCSWSH := httptest.NewRequest(http.MethodGet, "https://diablet.example/vnc/websockify", nil)
-	reqCSWSH.Host = "diablet.example"
-	reqCSWSH.Header.Set("Connection", "Upgrade")
-	reqCSWSH.Header.Set("Upgrade", "websocket")
-	reqCSWSH.Header.Set("Origin", "https://evil.example")
-	reqCSWSH.AddCookie(sessCookie)
-	wsProtected(recCSWSH, reqCSWSH)
-	if recCSWSH.Code != http.StatusForbidden {
-		t.Fatalf("esperaba 403 ante Origin cruzado CSWSH, obtuvo %d", recCSWSH.Code)
+	// 4. El visor no permite cambiar de protocolo, ni siquiera con cookie válida.
+	reqUpgrade := httptest.NewRequest(http.MethodGet, "/preview/8000/", nil)
+	reqUpgrade.AddCookie(sessCookie)
+	reqUpgrade.Header.Set("Connection", "Upgrade")
+	reqUpgrade.Header.Set("Upgrade", "websocket")
+	recUpgrade := httptest.NewRecorder()
+	s.routes().ServeHTTP(recUpgrade, reqUpgrade)
+	if recUpgrade.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("esperaba 405 ante Upgrade en el visor, obtuvo %d", recUpgrade.Code)
 	}
 
 	// 5. Rutas PWA públicas.
@@ -302,7 +293,7 @@ func TestE2EScoutBearerModelSelectorAndUnixSocket(t *testing.T) {
 	tokenFile := filepath.Join(dir, "auth.token")
 	const masterToken = "abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789"
 	_ = os.WriteFile(tokenFile, []byte(masterToken+"\n"), 0o600)
-	sockDir, err := os.MkdirTemp("/tmp", "diab-os-")
+	sockDir, err := os.MkdirTemp("", "diab-os-")
 	if err != nil {
 		t.Fatal(err)
 	}

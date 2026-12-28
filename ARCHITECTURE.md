@@ -8,7 +8,7 @@
 - **One universal tool (`bash`):** configurable `timeout_seconds` (default 60s, max 3600s). If the model needs a parser, scraper, dashboard, or process monitor, it writes and runs one.
 - **Transparent, editable JSONL memory:** visible chat history lives in `/workspace/.diablet/sessions/<id>.jsonl`; the model's editable working copy lives in `$DIABLET_MEMORY` (`/workspace/.diablet/memory/<id>.jsonl`), re-read between steps.
 - **Minimal physics prompt (~170 words):** `prompt.txt` describes only the physical laws of the container (`bash`, `$WORKSPACE`, Chromium CDP `:9222`, `DIABLET_IMAGE:`, `scout`). No behavioral sermons or rigid recipes.
-- **Mutant software & `.toolbox/`:** throwaway UIs run inside the shared Chromium canvas or `/preview/<port>/`; genuinely reusable environment plumbing persists in `/workspace/.toolbox/` and is curated via real observability traces rather than silent auto-promotion.
+- **Mutant software & `.toolbox/`:** Canvas displays local mini-apps via `/preview/<port>/`; genuinely reusable environment plumbing persists in `/workspace/.toolbox/` and is curated via real observability traces rather than silent auto-promotion.
 - **Deterministic, non-interactive security:** zero per-command confirmation modals. Freedom inside the sandbox; hard OS/network isolation outside it.
 
 ---
@@ -17,7 +17,7 @@
 
 1. **0 external backend dependencies:** pure Go stdlib (`go.mod` contains zero `require` lines).
 2. **0 external frontend dependencies:** single `index.html` using native HTML, CSS, JS, SSE, `<dialog>`, and PWA APIs.
-3. **Secret isolation:** `bash`, Chromium, Xvnc, openbox, and websockify run as unprivileged `AGENT_UID:AGENT_GID` with a clean env allowlist (`env -i` / `isolatedBashEnv`). They can never read `/config` (`root:root 0700/0600`) or parent secrets (`API_KEY`, `DIABLET_AUTH_TOKEN`, `PHOENIX_URL`).
+3. **Secret isolation:** `bash` and headless Chromium run as unprivileged `AGENT_UID:AGENT_GID` with a clean env allowlist (`env -i` / `isolatedBashEnv`). They can never read `/config` (`root:root 0700/0600`) or parent secrets (`API_KEY`, `DIABLET_AUTH_TOKEN`, `PHOENIX_URL`).
 4. **BYOK + open protocols:** supports OpenAI-compatible `/v1/chat/completions` and OpenAI `/v1/responses` (with API keys or official *Sign in with ChatGPT* OAuth PKCE).
 
 ---
@@ -39,10 +39,10 @@ diablet/
 ├── install.sh                   # Local no-sudo installer (127.0.0.1)
 ├── .env.example                 # Environment template (no secrets or personal IPs)
 ├── go.mod                       # Pure Go stdlib (0 dependencies)
-├── main.go                      # HTTP server, chat loop, Chat Completions SSE, bash runner, /vnc/ proxy
+├── main.go                      # HTTP server, chat loop, Chat Completions SSE, bash runner, /preview/ proxy
 ├── responses.go                 # Native OpenAI Responses API transport (KV-cache optimized)
 ├── oauth.go                     # Official Sign in with ChatGPT OAuth 2.0 PKCE + token rotation
-├── auth.go                      # Master key, 90d HMAC-SHA256 cookie, anti-CSWSH Origin check, PWA
+├── auth.go                      # Master key, 90d HMAC-SHA256 cookie, PWA
 ├── devices.go                   # Revocable scoped device keys (chat / tasks)
 ├── tasks.go                     # Async /api/tasks engine over scout
 ├── models.go                    # Provider inventory, /props + /api/show + /models discovery, thinking caps
@@ -63,11 +63,11 @@ diablet/
 ├── index.html                   # Complete native UI (Obsidian & Ember theme, split canvas, modals, PWA)
 ├── prompt.txt                   # Normal mode physical environment prompt
 ├── prompt-b.txt                 # Intense mode prompt (+2 lines of adaptive exploration)
-├── Dockerfile                   # Debian slim + TigerVNC (Xvnc) + Openbox + Chromium + noVNC + Go binaries
+├── Dockerfile                   # Debian slim + headless Chromium + Go binaries
 ├── Dockerfile.gate              # Scratch container for diablet-gate (UID/GID 65534, read-only)
 ├── docker-compose.yml           # Production stack (diablet_isolated internal + diablet_egress + optional phoenix)
 ├── docker-compose.lab.yml       # Ephemeral benchmark/test stack (strips OAuth refresh_token from seed)
-├── start.sh                     # Container entrypoint (UID alignment, auth.token, env -i graphical stack)
+├── start.sh                     # Container entrypoint (UID alignment, auth.token, env -i headless Chromium)
 ├── scripts/
 │   ├── verify_isolation.sh      # 9-check read-only isolation audit for live containers
 │   ├── workspace_snapshot.py    # Offline tar.gz workspace backup & CRC-verified restore
@@ -105,16 +105,16 @@ diablet/
 ### 4.1 Network Isolation (`diablet-gate`)
 - **`diablet_isolated` (`internal: true`):** `diablet` has no published ports and no direct default route. `dns_search: ["."]` prevents leaking host/Tailnet search domains into `/etc/resolv.conf`.
 - **`diablet-gate` (`scratch`, `USER 65534:65534`, `read_only: true`, `cap_drop: [ALL]`, `no-new-privileges:true`):**
-  - **Ingress (`127.0.0.1:${DIABLET_PORT}:8080` → `http://diablet:8080`):** unbuffered SSE (`FlushInterval: -1`) and `/vnc/*` WebSockets, preserving `Host`, `Origin`, and `X-Forwarded-Proto`.
+  - **Ingress (`127.0.0.1:${DIABLET_PORT}:8080` → `http://diablet:8080`):** unbuffered SSE (`FlushInterval: -1`), preserving `Host`, `Origin`, and `X-Forwarded-Proto`.
   - **Egress (`:3128`, HTTP & HTTPS `CONNECT`):** resolves DNS before connecting, rejects **all** non-public IP ranges (`0.0.0.0/8`, `10/8`, `100.64/10` CGNAT/Tailscale, `127/8`, `169.254/16` metadata, `172.16/12`, `192.168/16`, multicast, `::1`, `fc00::/7`, `fe80::/10`, and IPv4-mapped IPv6 equivalents), dials the validated IP directly (anti-DNS-rebinding), and logs `[BLOCKED]`.
   - **`ALLOWED_PRIVATE_UPSTREAMS`:** empty by default; exact comma-separated `host:port` allowlist for explicitly authorized local LLM servers.
 
 ### 4.2 Process, Filesystem & HTTP Isolation
 - **Privilege drop in `diablet`:** `cap_drop: [ALL]`, `cap_add: [SETUID, SETGID, CHOWN, FOWNER, DAC_OVERRIDE, KILL]`, `no-new-privileges:true`, `init: true`, `pids_limit: 512`, `mem_limit`, `cpus`. Fails closed on startup if running as `root` with missing, zero, or reserved (`65534`) `AGENT_UID`/`AGENT_GID`.
-- **`start.sh`:** aligns user `agent` to `AGENT_UID:AGENT_GID`, locks `/config` (`0700 root:root`), keeps `/workspace`, `/workspace/.diablet`, `sessions/`, and `scouts/` owned by `root:root` while delegating only explicit agent leaf dirs (`work/`, `uploads/`, `.toolbox/`, `memory/`, `outputs/`, `media/`, `chromium/`, `checkpoints/`), unsets `DIABLET_AUTH_TOKEN`, and starts `Xvnc`, `openbox`, `chromium` (without `--remote-allow-origins=*`, using `HTTP_PROXY`), and `websockify` via `env -i` + `setpriv --clear-groups` with logs opened after privilege drop. Avoid signing into personal accounts inside the shared Chromium profile.
+- **`start.sh`:** aligns user `agent` to `AGENT_UID:AGENT_GID`, locks `/config` (`0700 root:root`), keeps `/workspace`, `/workspace/.diablet`, `sessions/`, and `scouts/` owned by `root:root` while delegating only explicit agent leaf dirs (`work/`, `uploads/`, `.toolbox/`, `memory/`, `outputs/`, `media/`, `chromium/`, `checkpoints/`), unsets `DIABLET_AUTH_TOKEN`, and starts headless Chromium (CDP on `127.0.0.1:9222` only, using `HTTP_PROXY`) via `env -i` + `setpriv --clear-groups` with logs opened after privilege drop. Avoid signing into personal accounts in the agent’s Chromium profile.
 - **Anchored file reads & descriptor ownership:** `AGENTS.md`, `DIABLET.md`, `.toolbox/INDEX.md`, `.toolbox/commands/*.md`, and `.diablet/media/*` are opened via component-wise `syscall.Openat` + `O_NOFOLLOW|O_NONBLOCK` with regular-file and agent-readability checks; created files bind ownership on open FDs (`f.Chown`) before closing.
 - **`bash` runner:** executes under `syscall.Credential{Uid, Gid, Groups: [Gid]}` with `Setpgid: true` so `STOP` kills the entire process group (`syscall.Kill(-pid, SIGKILL)`). Uses an explicit env allowlist (`PATH`, `HOME`, `PWD`, `WORKSPACE`, `PROJECT_DIR`, `DIABLET_MEMORY`, `HTTP_PROXY`/`HTTPS_PROXY`, etc.).
-- **Authentication (`auth.go`):** 32-byte master key in `/config/auth.token` (`0600`), 90-day HMAC-SHA256 `diablet_session` cookie (`HttpOnly`, `SameSite=Strict`, `Secure` on HTTPS), constant-time comparison + 400ms failure delay, and strict `Origin` validation on `/vnc/*` WebSockets (anti-CSWSH). Even `agent` curling `127.0.0.1:8080/api/*` receives `401`.
+- **Authentication (`auth.go`):** 32-byte master key in `/config/auth.token` (`0600`), 90-day HMAC-SHA256 `diablet_session` cookie (`HttpOnly`, `SameSite=Strict`, `Secure` on HTTPS), and constant-time comparison + 400ms failure delay. Even `agent` curling `127.0.0.1:8080/api/*` receives `401`.
 - **Credential origin pinning (`models.go`):** saved API keys are reused during probe/edit only when scheme, host, and effective port match; provider HTTP redirects across origins are rejected.
 
 ---
@@ -151,9 +151,10 @@ diablet/
 - Scans `bash` output for `DIABLET_IMAGE:<path>` **before** applying the 64 KiB inline preview cap (max 4 images/command, 5 MiB/file).
 - Resolves symlinks (`filepath.EvalSymlinks`), blocks sensitive roots (`/config`, `/etc`, `/root`, `/proc`), checks agent read permissions and real MIME magic bytes (`png`/`jpeg`/`webp`/`gif`), copies into `.diablet/media/`, and injects base64 only for the current and previous user turns. Explicit provider vision rejections retry text-only with a `vision_warning`.
 
-### 6.3 Shared Canvas & `/preview/<port>/`
-- Desktop displays a resizable split pane (Chat + Chromium noVNC); mobile (`<= 860px`) toggles full-screen Chat ↔ Canvas without unmounting the iframe.
-- `/preview/{port}/…` proxies authenticated `GET`/`HEAD`/`POST` requests to container loopback mini-apps (`1024..65535`, excluding internal service ports) inside a `sandbox="allow-scripts"` opaque-origin iframe so Diablet's auth cookie never enters mini-app JS.
+### 6.3 Browsing and local previews
+- The agent drives headless Chromium over loopback CDP. The user can browse interactively in [diablet-desktop](./cmd/desktop/README.md); `desktop-tab` provides read-only access to the active tab only while sharing is enabled.
+- Canvas starts closed. Desktop users can open a resizable split pane (Chat + local preview); mobile (`<= 860px`) toggles full-screen Chat ↔ Canvas without unmounting the iframe.
+- `/preview/{port}/…` proxies authenticated `GET`/`HEAD`/`POST` requests to container loopback mini-apps (`1024..65535`, excluding the configured server port, `8080`, and `9222`) inside a `sandbox="allow-scripts"` opaque-origin iframe so Diablet's auth cookie never enters mini-app JS.
 
 ### 6.4 Ephemeral Subagent (`scout.go`, `cmd/scout/main.go`)
 - Runs the same `prompt.txt` + `bash` loop (max 15 steps, 300s default / 900s max timeout, optional `SCOUT_MAX_TIMEOUT_SEC` up to 3600s, max 2 concurrent runs) without modifying main sessions.

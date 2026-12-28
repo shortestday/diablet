@@ -2,16 +2,16 @@
 
 [English](./README.md) · **Español**
 
-**Un espacio de trabajo para programar con IA en tu propio servidor, sin dependencias externas de código.** Diablet usa la biblioteca estándar de Go y un único archivo `index.html` nativo. Se distribuye en Docker con un navegador Chromium en directo. Ofrece a cualquier modelo de lenguaje, local o de última generación, **una herramienta universal (`bash`)**, **memoria JSONL transparente y editable**, **un navegador compartido** que puedes ver y controlar desde el ordenador o el móvil y **un perímetro de red con controles de salida**. Se inspira en **[The Bitter Lesson](http://www.incompleteideas.net/IncIdeas/BitterLesson.html)** de Rich Sutton y en **[FreeHand](https://github.com/microsoft/FreeHand)** de Microsoft Research.
+**Un espacio de trabajo para programar con IA en tu propio servidor, sin dependencias externas de código.** Diablet usa la biblioteca estándar de Go y un único archivo `index.html` nativo. Se distribuye en Docker con Chromium en modo headless. Ofrece a cualquier modelo de lenguaje, local o de última generación, **una herramienta universal (`bash`)**, **memoria JSONL transparente y editable**, **vistas previas de miniapps locales** en el ordenador o el móvil y **un perímetro de red con controles de salida**. Se inspira en **[The Bitter Lesson](http://www.incompleteideas.net/IncIdeas/BitterLesson.html)** de Rich Sutton y en **[FreeHand](https://github.com/microsoft/FreeHand)** de Microsoft Research.
 
 <p align="center">
-  <img src="./docs/demo.gif" alt="Demostración de Diablet en directo. El agente crea un monitor de latencia local con bash, lo abre en el lienzo compartido de Chromium y lo inspecciona visualmente con DIABLET_IMAGE" width="100%">
+  <img src="./docs/demo.gif" alt="Demostración de Diablet en directo. El agente crea un monitor de latencia local con bash, lo abre en el lienzo y lo inspecciona visualmente con DIABLET_IMAGE" width="100%">
 </p>
 
 - **0 dependencias en el servidor.** Solo se usa la biblioteca estándar de Go. El archivo `go.mod` no contiene ninguna entrada `require`.
 - **0 dependencias en la interfaz.** Un único `index.html` autónomo con HTML, CSS, JS, SSE, `<dialog>` y soporte para PWA nativos.
 - **1 herramienta universal (`bash`).** Los tiempos de espera son configurables (`timeout_seconds`). Los procesos se ejecutan sin privilegios como `AGENT_UID:AGENT_GID` y solo reciben las variables de entorno permitidas. No heredan claves de API ni la clave maestra.
-- **Navegador compartido en directo.** TigerVNC (`Xvnc` con ajuste dinámico `resize=remote`), Openbox, Chromium (CDP en `127.0.0.1:9222`) y noVNC funcionan detrás de un proxy inverso `/vnc/` escrito en Go puro que retira las cabeceras de autenticación antes de llegar al entorno gráfico sin privilegios. El visor autenticado `/preview/<port>/` permite abrir miniapps en el móvil y el ordenador.
+- **Navegación y vistas previas.** El agente controla Chromium en modo headless mediante CDP (`127.0.0.1:9222`). Abre el lienzo para ver una miniapp local en `/preview/<puerto>/` desde el ordenador o el móvil. Para navegar de forma interactiva, usa [diablet-desktop](./cmd/desktop/README.md). `desktop-tab` solo puede leer la pestaña activa si habilitas el uso compartido.
 - **Visión desde `bash` (`DIABLET_IMAGE:`).** Al imprimir `DIABLET_IMAGE:/path/to/shot.png`, la imagen se guarda en `$WORKSPACE/.diablet/media/`, aparece en el chat como miniatura ampliable y se envía como imagen a los modelos multimodales.
 - **Memoria de trabajo editable y recuperación de contexto.** El chat visible se guarda en `$WORKSPACE/.diablet/sessions/<id>.jsonl` y la copia que el modelo puede editar, en `$DIABLET_MEMORY`. Incluye `/compact`, recuperación automática cuando se supera la ventana de contexto y un inspector en directo de contexto, uso, archivos, Git y claves.
 - **Subagente temporal (`scout`).** Interfaz de línea de comandos nativa de Unix (`/usr/local/bin/scout` sobre `/tmp/diablet-scout.sock`) y API HTTP (`/api/scout`). Intenta limitar la recursión a un nivel mediante `SO_PEERCRED` y `/proc/<pid>/stat`, admite como máximo dos ejecuciones simultáneas y dispone de un visor en directo y de un selector de modelo propio.
@@ -120,11 +120,11 @@ En pantallas de hasta 860 px, Diablet se abre directamente en el chat. Puedes al
 
 Diablet aplica **aislamiento determinista mediante el sistema operativo y la red**. El agente ejecuta comandos sin pedir confirmación individual.
 
-- **Qué protege.** `/config` (`auth.token`, `models.json`, `devices.json`) pertenece a `root:root` con permisos `0700` (`0600` para los archivos). Ni `bash` ni Chromium pueden acceder a él. El proxy `/vnc/` elimina las cabeceras de autenticación antes de reenviar las peticiones a `websockify`. El contenedor `diablet` usa una red Docker `internal: true` detrás de `diablet-gate` (`scratch`, `read_only`, `65534:65534`). El proxy bloquea con `HTTP 403` las direcciones de la LAN definidas en RFC 1918, Tailscale/CGNAT (`100.64.0.0/10`), el bucle local, los metadatos de la nube (`169.254.0.0/16`) y los intentos de reasignación de DNS a direcciones bloqueadas. *Configura los servicios del anfitrión para que escuchen en `127.0.0.1` y queden fuera de las direcciones de puerta de enlace de los puentes de Docker.* Puedes comprobar el aislamiento con `./scripts/verify_isolation.sh`.
+- **Qué protege.** `/config` (`auth.token`, `models.json`, `devices.json`) pertenece a `root:root` con permisos `0700` (`0600` para los archivos). Ni `bash` ni Chromium pueden acceder a él. El proxy `/preview/` no reenvía las credenciales del operador a las miniapps. El contenedor `diablet` usa una red Docker `internal: true` detrás de `diablet-gate` (`scratch`, `read_only`, `65534:65534`). El proxy bloquea con `HTTP 403` las direcciones de la LAN definidas en RFC 1918, Tailscale/CGNAT (`100.64.0.0/10`), el bucle local, los metadatos de la nube (`169.254.0.0/16`) y los intentos de reasignación de DNS a direcciones bloqueadas. *Configura los servicios del anfitrión para que escuchen en `127.0.0.1` y queden fuera de las direcciones de puerta de enlace de los puentes de Docker.* Puedes comprobar el aislamiento con `./scripts/verify_isolation.sh`.
 - **Límites de la protección**
   - El agente ejecuta **`bash` de forma autónoma y tiene salida a Internet**. Las instrucciones maliciosas presentes en repositorios o sitios web pueden inducirlo a leer, modificar o enviar a un servidor público los datos accesibles en `/workspace` o `/projects`.
   - **Nunca montes `$HOME`, `~/.ssh`, `~/.aws` ni carpetas con secretos** en `PROJECTS_HOST_DIR` (`/projects`). Usa directorios exclusivos para `WORKSPACE_HOST_DIR` y `CONFIG_HOST_DIR`. Si los creas dentro del repositorio con otros nombres, exclúyelos de Git y del contexto de compilación de Docker mediante `.dockerignore`.
-  - **Evita iniciar sesión en cuentas personales** desde el Chromium compartido. `bash` puede leer el perfil de `/workspace/.diablet/chromium`.
+  - **Evita iniciar sesión en cuentas personales** desde el Chromium del agente. `bash` puede leer el perfil de `/workspace/.diablet/chromium`.
   - **Entorno aislado para un solo operador.** Todos los comandos `bash` comparten el mismo `AGENT_UID` dentro de un contenedor Docker que comparte el núcleo del anfitrión. No ofrece aislamiento entre usuarios ni las garantías de una máquina virtual para analizar malware.
 
 Consulta el modelo de amenazas completo y las instrucciones para informar de vulnerabilidades en privado en [SECURITY.md](./SECURITY.md).
@@ -224,7 +224,7 @@ go run .
 | `WORKSPACE_HOST_DIR` | `./workspace` | Directorio del anfitrión montado en `/workspace` dentro de Docker |
 | `CONFIG_HOST_DIR` | `./config` | Directorio del anfitrión (`0700`) montado en `/config` para secretos e inventario |
 | `PROJECTS_HOST_DIR` | `./projects` | Directorio del anfitrión montado en `/projects` dentro de Docker. Nunca montes `$HOME` |
-| `AGENT_UID` / `AGENT_GID` | `1000` / `1000` | UID/GID de `bash`, Chromium, Xvnc y websockify |
+| `AGENT_UID` / `AGENT_GID` | `1000` / `1000` | UID/GID de `bash` y Chromium en modo headless |
 | `MEM_LIMIT` / `CPU_LIMIT` / `PIDS_LIMIT` | `4g` / `2.0` / `512` | Límites de memoria, CPU y procesos/hilos del contenedor |
 | `API_BASE_URL` / `API_KEY` / `MODEL` | OpenAI / *(vacío)* / `gpt-4o-mini` | Perfil inicial si todavía no existe `/config/models.json` |
 | `CHAT_MAX_STEPS` | `100` | Máximo de pasos por turno o continuación (`1..10000`) |

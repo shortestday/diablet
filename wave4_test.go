@@ -193,7 +193,7 @@ func TestWave4Preview(t *testing.T) {
 	s.cfg.Port = "8989"
 	cookies := httptest.NewRecorder()
 	s.issueSessionCookie(cookies, httptest.NewRequest("GET", "/", nil))
-	handler := s.requireAuth(s.handlePreview)
+	handler := s.routes().ServeHTTP
 	testRequest(t, handler, "GET", "/preview/18765/", nil, 401)
 	do := func(path string, status int) *httptest.ResponseRecorder {
 		t.Helper()
@@ -201,6 +201,7 @@ func TestWave4Preview(t *testing.T) {
 		r := httptest.NewRequest("GET", "/preview/"+path, nil)
 		r.AddCookie(cookies.Result().Cookies()[0])
 		r.Header.Set("Authorization", "Bearer test")
+		r.Header.Set("Proxy-Authorization", "Basic test")
 		r.Header.Set("X-Forwarded-For", "test")
 		r.Header.Set("Referer", "http://example.test/")
 		handler(w, r)
@@ -209,14 +210,14 @@ func TestWave4Preview(t *testing.T) {
 		}
 		return w
 	}
-	for _, port := range []string{"8080", "6080", "5900", "9222", "8989"} {
+	for _, port := range []string{"8080", "9222", "8989"} {
 		do(port+"/", 403)
 	}
 	for _, bad := range []string{"80/", "0/", "-12/", "65536/", "8080", "08080/", "host/", "127.0.0.1:8080/"} {
 		do(bad, 400)
 	}
 	app := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		for _, name := range []string{"Authorization", "Cookie", "X-Forwarded-For", "Referer"} {
+		for _, name := range []string{"Authorization", "Proxy-Authorization", "Cookie", "X-Forwarded-For", "Referer"} {
 			if r.Header.Get(name) != "" {
 				t.Errorf("cabecera privada: %s", name)
 			}
@@ -234,7 +235,8 @@ func TestWave4Preview(t *testing.T) {
 	port := strings.TrimPrefix(app.URL, "http://127.0.0.1:")
 	w := do(port+"/api/item%2Fname?x=a%20b", 200)
 	if w.Body.String() != "/api/item%2Fname?x=a%20b" || w.Header().Get("Set-Cookie") != "" ||
-		w.Header().Get("Access-Control-Allow-Origin") != "" || !strings.Contains(w.Header().Get("Content-Security-Policy"), "sandbox") {
+		w.Header().Get("Cache-Control") != "no-store" || w.Header().Get("Access-Control-Allow-Origin") != "" ||
+		!strings.Contains(w.Header().Get("Content-Security-Policy"), "sandbox") {
 		t.Fatalf("%v %v", w.Header(), w.Body)
 	}
 	do(port+"/redir", 502)

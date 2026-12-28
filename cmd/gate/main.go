@@ -470,7 +470,7 @@ func newIngressProxy(upstreamRaw string) (http.Handler, error) {
 		FlushInterval: -1, // Streaming SSE sin buffering
 		Rewrite: func(pr *httputil.ProxyRequest) {
 			pr.SetURL(upstreamURL)
-			// Preserve canonical host and sanitized forwarding metadata for Secure cookies and CSWSH checks.
+			// Preserve canonical host and sanitized forwarding metadata for Secure cookies.
 			pr.Out.Host = pr.In.Host
 			if pr.In.TLS != nil {
 				pr.Out.Header.Set("X-Forwarded-Proto", "https")
@@ -653,7 +653,7 @@ func main() {
 		allowedList = append(allowedList, k)
 	}
 	outLog.Printf("Starting Diablet gate (Go stdlib, 0 deps)")
-	outLog.Printf("Ingress %s -> %s (SSE + WebSocket /vnc/*)", ingressAddr, upstreamRaw)
+	outLog.Printf("Ingress %s -> %s (SSE)", ingressAddr, upstreamRaw)
 	outLog.Printf("Egress  %s (blocks RFC1918/Tailscale/Loopback/LinkLocal/ULA; allowlist=%v)", egressAddr, allowedList)
 	if phoenixSrv != nil {
 		outLog.Printf("Phoenix socket %s (0600, write-only POST spans) -> %s", phoenixSock, phoenixUpstream)

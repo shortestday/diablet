@@ -11,7 +11,6 @@ import (
 	"log"
 	"net"
 	"net/http"
-	"net/http/httputil"
 	"net/url"
 	"os"
 	"os/exec"
@@ -35,8 +34,6 @@ const (
 	defaultPromptFile        = "./prompt.txt"
 	defaultIndexFile         = "./index.html"
 	defaultModelsFile        = "./config/models.json"
-	defaultVNCTarget         = "http://127.0.0.1:6080"
-	defaultVNCPreviewURL     = "/vnc/vnc.html?autoconnect=true&resize=remote&path=vnc/websockify"
 	defaultBashTimeout       = 60
 	maxBashTimeout           = 3600
 	backgroundPipeDrainGrace = 250 * time.Millisecond
@@ -90,8 +87,6 @@ type Config struct {
 	AuthTokenFile     string
 	AuthTokenFileAbs  string
 	DevNoAuth         bool
-	PreviewURL        string
-	VNCTarget         string
 	PriceInputPer1M   float64
 	PriceOutputPer1M  float64
 	CustomPricing     bool
@@ -545,8 +540,6 @@ func loadConfig() (Config, error) {
 		ModelsFile:    strings.TrimSpace(os.Getenv("MODELS_FILE")),
 		AuthTokenFile: strings.TrimSpace(os.Getenv("AUTH_TOKEN_FILE")),
 		DevNoAuth:     strings.TrimSpace(os.Getenv("DIABLET_DEV_NO_AUTH")) == "1",
-		PreviewURL:    strings.TrimSpace(os.Getenv("PREVIEW_URL")),
-		VNCTarget:     strings.TrimSpace(os.Getenv("VNC_TARGET")),
 	}
 	if cfg.APIBaseURL == "" {
 		cfg.APIBaseURL = defaultAPIBaseURL
@@ -571,9 +564,6 @@ func loadConfig() (Config, error) {
 	}
 	if cfg.ModelsFile == "" {
 		cfg.ModelsFile = defaultModelsFile
-	}
-	if cfg.VNCTarget == "" {
-		cfg.VNCTarget = defaultVNCTarget
 	}
 
 	inStr := strings.TrimSpace(os.Getenv("PRICE_INPUT_PER_1M"))
@@ -1096,9 +1086,6 @@ func isolatedBashEnv(workspaceAbs, projectPath string) []string {
 		"TERM=xterm-256color",
 		"TMPDIR=" + tmpVal,
 		"SHELL=/bin/bash",
-	}
-	if displayVal := strings.TrimSpace(os.Getenv("DISPLAY")); displayVal != "" {
-		env = append(env, "DISPLAY="+displayVal)
 	}
 	for _, proxyKey := range []string{"HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "no_proxy"} {
 		if pv := strings.TrimSpace(os.Getenv(proxyKey)); pv != "" {
@@ -1954,10 +1941,6 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	active := s.activeModelProfile()
-	vncURL := defaultVNCPreviewURL
-	if strings.HasPrefix(s.cfg.PreviewURL, "/vnc/") {
-		vncURL = s.cfg.PreviewURL
-	}
 	// Nunca exponer API_KEY en ningún endpoint.
 	writeJSON(w, http.StatusOK, map[string]any{
 		"active_model_id":      active.ID,
@@ -1968,8 +1951,6 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 		"api_key_set":          active.APIKey != "",
 		"workspace_dir":        s.cfg.WorkspaceDir,
 		"projects_dir_enabled": s.cfg.ProjectsAbs != "",
-		"preview_url":          s.cfg.PreviewURL,
-		"vnc_url":              vncURL,
 		"running":              s.isRunning(),
 	})
 }
@@ -2798,8 +2779,7 @@ func (s *Server) handlePreview(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid preview port", http.StatusBadRequest)
 		return
 	}
-	vnc, _ := url.Parse(s.cfg.VNCTarget)
-	if raw == s.cfg.Port || port == 8080 || port == 5900 || port == 6080 || port == 9222 || vnc != nil && vnc.Port() == raw {
+	if raw == s.cfg.Port || port == 8080 || port == 9222 {
 		http.Error(w, "reserved port", http.StatusForbidden)
 		return
 	}
@@ -2840,38 +2820,6 @@ func (s *Server) handlePreview(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write(data)
 }
 
-func newVNCProxy(targetRaw string) (http.Handler, error) {
-	targetURL, err := url.Parse(targetRaw)
-	if err != nil {
-		return nil, fmt.Errorf("invalid VNC_TARGET %q: %w", targetRaw, err)
-	}
-	proxy := &httputil.ReverseProxy{
-		Rewrite: func(r *httputil.ProxyRequest) {
-			r.SetURL(targetURL)
-			r.Out.Host = targetURL.Host
-			// Never forward operator auth credentials to the unprivileged graphical stack (websockify runs as agent).
-			r.Out.Header.Del("Cookie")
-			r.Out.Header.Del("Authorization")
-			r.Out.Header.Del("Proxy-Authorization")
-		},
-		ModifyResponse: func(resp *http.Response) error {
-			resp.Header.Del("Set-Cookie")
-			if resp.Request != nil && strings.HasSuffix(resp.Request.URL.Path, ".html") {
-				resp.Header.Set("Cache-Control", "no-store")
-			}
-			return nil
-		},
-		FlushInterval: -1,
-		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
-			log.Printf("proxy /vnc/ error (%s): %v", r.URL.Path, err)
-			w.Header().Set("Content-Type", "text/html; charset=utf-8")
-			w.WriteHeader(http.StatusBadGateway)
-			_, _ = fmt.Fprintf(w, `<!DOCTYPE html><html lang="en"><body style="margin:0;padding:24px;background:#0c0e12;color:#e6ebf4;font-family:sans-serif"><h3>noVNC unavailable</h3><p>The local noVNC/websockify server (%s) is not responding yet. If running Diablet in Docker, wait a few seconds and click Reload.</p></body></html>`, targetURL.Host)
-		},
-	}
-	return http.StripPrefix("/vnc", proxy), nil
-}
-
 func main() {
 	cfg, err := loadConfig()
 	if err != nil {
@@ -2882,15 +2830,6 @@ func main() {
 	}
 	if _, err := os.Stat(cfg.IndexFile); err != nil {
 		log.Fatalf("missing %s: %v", cfg.IndexFile, err)
-	}
-
-	vncProxy, err := newVNCProxy(cfg.VNCTarget)
-	if err != nil {
-		log.Fatalf("error configuring noVNC proxy: %v", err)
-	}
-	vncLanding := defaultVNCPreviewURL
-	if strings.HasPrefix(cfg.PreviewURL, "/vnc/") {
-		vncLanding = cfg.PreviewURL
 	}
 
 	srv := newServer(cfg)
@@ -2909,7 +2848,7 @@ func main() {
 	}
 	active := srv.activeModelProfile()
 
-	mux := srv.routes(vncProxy, vncLanding)
+	mux := srv.routes()
 
 	unixSrv, unixLn, err := srv.startScoutUnixSocket()
 	if err != nil {
@@ -2952,7 +2891,7 @@ func main() {
 	}
 }
 
-func (srv *Server) routes(vncProxy http.Handler, vncLanding string) *http.ServeMux {
+func (srv *Server) routes() *http.ServeMux {
 	mux := http.NewServeMux()
 	// Minimal public routes (UI + PWA + unlock endpoints)
 	mux.HandleFunc("/", srv.handleIndex)
@@ -2999,19 +2938,5 @@ func (srv *Server) routes(vncProxy http.Handler, vncLanding string) *http.ServeM
 	mux.HandleFunc("/api/scout", srv.requireAuthOrBearer(srv.handleScout))
 	mux.HandleFunc("/api/scout/runs", srv.requireAuthOrBearer(srv.handleScoutRuns))
 	mux.HandleFunc("/api/scout/runs/", srv.requireAuthOrBearer(srv.handleScoutRunSubroutes))
-	mux.HandleFunc("/vnc", srv.requireAuth(func(w http.ResponseWriter, r *http.Request) {
-		http.Redirect(w, r, vncLanding, http.StatusFound)
-	}))
-	mux.HandleFunc("/vnc/", srv.requireAuth(func(w http.ResponseWriter, r *http.Request) {
-		if !isValidWebSocketOrigin(r) {
-			http.Error(w, "Origin not allowed for WebSocket", http.StatusForbidden)
-			return
-		}
-		if r.URL.Path == "/vnc/" {
-			http.Redirect(w, r, vncLanding, http.StatusFound)
-			return
-		}
-		vncProxy.ServeHTTP(w, r)
-	}))
 	return mux
 }

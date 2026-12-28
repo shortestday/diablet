@@ -121,6 +121,7 @@ static void attach_tab(WebKitWebView *view, gpointer data) {
     GtkWidget *close = gtk_button_new_with_label("×");
     gtk_button_set_relief(GTK_BUTTON(close), GTK_RELIEF_NONE);
     gtk_label_set_ellipsize(GTK_LABEL(label), PANGO_ELLIPSIZE_END);
+    gtk_label_set_width_chars(GTK_LABEL(label), 14);
     gtk_label_set_max_width_chars(GTK_LABEL(label), 18);
     gtk_container_add(GTK_CONTAINER(header), label);
     gtk_container_add(GTK_CONTAINER(header), close);

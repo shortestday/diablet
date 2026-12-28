@@ -47,7 +47,7 @@ else
   ko "Could not confirm sessions/ write protection and sessions/state/ isolation"
 fi
 
-# 3. Zero sensitive env vars in /proc/<pid>/environ of agent graphical processes
+# 3. Zero sensitive env vars in /proc/<pid>/environ of headless Chromium processes
 # Run as AGENT_UID:AGENT_GID because root lacks CAP_SYS_PTRACE inside the hardened container
 env_audit="$(agent_exec -i python3 -I - <<'PY'
 import glob
@@ -57,7 +57,7 @@ inspected = 0
 for comm_path in glob.glob("/proc/[0-9]*/comm"):
     try:
         comm = open(comm_path).read().strip()
-        if comm not in ("Xvnc", "openbox", "chromium", "chrome", "websockify"):
+        if comm not in ("chromium", "chrome"):
             continue
         env_raw = open(comm_path.replace("/comm", "/environ"), "rb").read().decode("utf-8", "ignore")
         inspected += 1
@@ -74,9 +74,9 @@ leaked="${env_audit#*|}"
 if [ -n "$leaked" ]; then
   ko "Sensitive env vars leaked into agent processes: $leaked"
 elif [ "${inspected:-0}" -le 0 ]; then
-  ko "Could not inspect any agent graphical process in /proc/*/environ"
+  ko "Could not inspect any headless Chromium process in /proc/*/environ"
 else
-  ok "Zero sensitive env vars across $inspected agent graphical processes (Xvnc/openbox/chromium/websockify)"
+  ok "Zero sensitive env vars across $inspected headless Chromium processes"
 fi
 
 # 4. Internal API 127.0.0.1:8080 returns 401 to agent

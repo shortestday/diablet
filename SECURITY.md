@@ -10,18 +10,18 @@ Read this threat model carefully before deploying Diablet.
 
 1. **Credential exfiltration from `bash` or Chromium:**
    - `/config` (`auth.token`, `models.json`, `devices.json`) is `root:root 0700` (`0600` files) and lives outside `/workspace`.
-   - `bash`, `Xvnc`, `openbox`, `chromium`, and `websockify` run as unprivileged `AGENT_UID:AGENT_GID` (`setpriv --clear-groups` + `env -i` / explicit allowlist). They never inherit `API_KEY`, OAuth tokens, `DIABLET_AUTH_TOKEN`, or `PHOENIX_URL`.
+   - `bash` and headless Chromium run as unprivileged `AGENT_UID:AGENT_GID` (`setpriv --clear-groups` + `env -i` / explicit allowlist). They never inherit `API_KEY`, OAuth tokens, `DIABLET_AUTH_TOKEN`, or `PHOENIX_URL`.
    - `start.sh` defaults unset `AGENT_UID`/`AGENT_GID` to `1000` and fails closed on `0`, `65534`, or non-numeric IDs; `diablet` also fails closed if started directly as `root` without valid non-zero/non-65534 IDs.
-   - The `/vnc/` reverse proxy strips `Cookie`, `Authorization`, and `Proxy-Authorization` before forwarding to `websockify` (and strips `Set-Cookie` from responses) so operator credentials never reach the unprivileged graphical stack.
+   - Chromium CDP listens only on `127.0.0.1:9222` inside the container. `/preview/<port>/` blocks that port, `8080`, and Diablet’s configured port. It does not forward credentials or accept cookies from mini-apps.
 2. **SSRF, DNS rebinding, and lateral movement to LAN / Tailnet / cloud metadata:**
    - `diablet` runs on an `internal: true` Docker network (`diablet_isolated`) with no direct Internet route and `dns_search: ["."]` (no host/Tailnet search domain leak). *(Note: Docker `internal: true` bridges still have a host bridge gateway interface—bind host services to `127.0.0.1` or firewall Docker bridge interfaces so they do not listen on the bridge IP.)*
    - All outbound HTTP/HTTPS traffic goes through `diablet-gate` (`scratch`, `USER 65534:65534`, `read_only: true`, `cap_drop: [ALL]`), which resolves DNS before dialing, blocks all non-public IP ranges (RFC 1918, `100.64.0.0/10` CGNAT/Tailscale, loopback, link-local/metadata `169.254.0.0/16`, ULA, IPv4-mapped IPv6, IETF reserved), and connects directly to the validated IP.
    - `ALLOWED_PRIVATE_UPSTREAMS` is empty by default; only exact `host:port` entries explicitly listed by the operator are permitted.
-3. **Unauthorized access to the web UI, API, and `/vnc/` WebSockets:**
+3. **Unauthorized access to the web UI, API, and local previews:**
    - Bound strictly to `127.0.0.1` (never `0.0.0.0`).
    - Master key (`/config/auth.token`, 32 random bytes) authenticates 90-day HMAC-SHA256 `HttpOnly` / `SameSite=Strict` cookies with constant-time verification and 400ms failure delay.
-   - Strict `Origin` validation on `/vnc/*` WebSockets prevents Cross-Site WebSocket Hijacking (CSWSH); `/` sends `Content-Security-Policy: frame-ancestors 'none'` and `X-Content-Type-Options: nosniff`.
-   - Public routes are strictly limited to the static UI/PWA shell (`/`, `/icon.svg`, `/manifest.json`, `/sw.js`) and `/api/auth/{status,login,logout}`. Every protected `/api/*`, `/preview/*`, and `/vnc/*` route returns `HTTP 401` to unauthenticated callers, including `agent` curling `http://127.0.0.1:8080/api/models` inside the container.
+   - `/` sends `Content-Security-Policy: frame-ancestors 'none'` and `X-Content-Type-Options: nosniff`.
+   - Public routes are strictly limited to the static UI/PWA shell (`/`, `/icon.svg`, `/manifest.json`, `/sw.js`) and `/api/auth/{status,login,logout}`. Every protected `/api/*` or `/preview/*` route returns `HTTP 401` to unauthenticated callers, including `agent` curling `http://127.0.0.1:8080/api/models` inside the container.
 4. **Symlink / TOCTOU escapes & container privilege escalation:**
    - Protected parents (`/workspace`, `.diablet`, `sessions/`, `sessions/state/` `0700`, `scouts/`) are `root:root`; only explicit leaf directories are delegated to `agent`.
    - Reads of `AGENTS.md`, `DIABLET.md`, `.toolbox/INDEX.md`, `.toolbox/commands/*.md`, and `.diablet/media/*` use component-wise `openat` with `O_NOFOLLOW|O_NONBLOCK` and regular-file/readability checks.
@@ -42,7 +42,7 @@ Be explicit about these boundaries:
 
 - **Autonomous `bash` with public Internet egress:** the LLM executes arbitrary shell commands inside the container without asking for confirmation and can reach public Internet endpoints through `diablet-gate`. Prompt injection from untrusted webpages, repos, or documents can cause the agent to read/modify anything mounted into `/workspace` or `/projects`, or exfiltrate mounted data to a public server.
 - **Do NOT mount `$HOME`, `~/.ssh`, `~/.aws`, or secret-bearing folders into `PROJECTS_HOST_DIR` (`/projects`):** mount only dedicated repositories/directories you intentionally want the agent to read and edit.
-- **Do NOT sign into personal accounts inside the shared Chromium canvas:** its profile lives in `/workspace/.diablet/chromium` and is accessible to `agent` (`bash`).
+- **Do NOT sign into personal accounts in the agent’s Chromium browser:** its profile lives in `/workspace/.diablet/chromium` and is accessible to `agent` (`bash`).
 - **Single-operator trust domain (not multi-tenant):** scoped device keys (`chat` / `tasks`) restrict HTTP API endpoints, **not** the underlying Linux execution domain—all `bash` commands share the same `AGENT_UID`. Run separate Diablet instances and volumes for mutually untrusted trust domains.
 - **Container sandbox, not a malware analysis VM:** Docker shares the host Linux kernel (and Chromium inside the container uses `--no-sandbox` inside the unprivileged container boundary). Do not use Diablet to detonate untrusted binaries or analyze active malware; use a dedicated VM (e.g., KVM) for that.
 - **Local `ALLOWED_PRIVATE_UPSTREAMS`:** any `host:port` you explicitly allowlist (such as a local LLM server) becomes reachable from `bash` and Chromium inside the container. Only allowlist endpoints you intend the container to talk to.

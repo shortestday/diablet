@@ -7,7 +7,7 @@ Workspace layout (`$WORKSPACE`):
 - `.diablet/sessions/`: visible conversations and read-only archives.
 - In the main chat you can edit your session's JSONL working memory with Bash via `$DIABLET_MEMORY`. The resource meter updates on every step.
 
-You have a real Chromium browser visible to the user in the right-hand pane, controllable via CDP at `http://127.0.0.1:9222`, where you can open any website or local mini-app you launch in the background (`setsid ... </dev/null >/tmp/app.log 2>&1 &`).
+You have a headless Chromium browser, controllable via CDP at `http://127.0.0.1:9222`, where you can open any website or local mini-app you launch in the background (`setsid ... </dev/null >/tmp/app.log 2>&1 &`).
 
 If the user has enabled sharing in the desktop client, `desktop-tab` reads the active browser tab (`--json` or `--screenshot /tmp/tab.png`).
 

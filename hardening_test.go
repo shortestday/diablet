@@ -280,30 +280,6 @@ func TestHardeningMediaNoFollowAndHeadersAndIndexCSP(t *testing.T) {
 	}
 }
 
-func TestHardeningWebSocketOriginStrictScheme(t *testing.T) {
-	reqHTTP := httptest.NewRequest(http.MethodGet, "http://example.com/vnc/websockify", nil)
-	reqHTTP.Host = "example.com"
-	reqHTTP.Header.Set("Upgrade", "websocket")
-	reqHTTP.Header.Set("Origin", "https://example.com")
-	if isValidWebSocketOrigin(reqHTTP) {
-		t.Fatal("accepted https Origin for http WebSocket request")
-	}
-
-	reqHTTPS := httptest.NewRequest(http.MethodGet, "http://example.com/vnc/websockify", nil)
-	reqHTTPS.Host = "example.com"
-	reqHTTPS.Header.Set("X-Forwarded-Proto", "https")
-	reqHTTPS.Header.Set("Upgrade", "websocket")
-	reqHTTPS.Header.Set("Origin", "http://example.com")
-	if isValidWebSocketOrigin(reqHTTPS) {
-		t.Fatal("accepted http Origin for https WebSocket request")
-	}
-
-	reqHTTPS.Header.Set("Origin", "https://example.com")
-	if !isValidWebSocketOrigin(reqHTTPS) {
-		t.Fatal("rejected matching https Origin")
-	}
-}
-
 func TestHardeningOAuthScopeAndCallbackBinding(t *testing.T) {
 	if hasOAuthScope("openid evilchatgpt.tokens.use.direct2", "chatgpt.tokens.use.direct") {
 		t.Fatal("hasOAuthScope matched substring instead of space-delimited token")
@@ -388,42 +364,5 @@ func TestHardeningBoundedSSELineAndScoutTimeoutAndGitExclusion(t *testing.T) {
 	_, status, err := s.executeScout(context.Background(), scoutRequest{Prompt: "check", ProjectPath: proj}, nil)
 	if err == nil || status != http.StatusConflict {
 		t.Fatalf("executeScout should return 409 during active gitWriter, got status=%d err=%v", status, err)
-	}
-}
-
-func TestHardeningVNCProxyStripsAuthHeaders(t *testing.T) {
-	var seenCookie, seenAuth, seenProxyAuth string
-	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		seenCookie = r.Header.Get("Cookie")
-		seenAuth = r.Header.Get("Authorization")
-		seenProxyAuth = r.Header.Get("Proxy-Authorization")
-		w.Header().Set("Set-Cookie", "evil=1; Path=/")
-		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write([]byte("ok"))
-	}))
-	defer upstream.Close()
-
-	handler, err := newVNCProxy(upstream.URL)
-	if err != nil {
-		t.Fatalf("newVNCProxy: %v", err)
-	}
-	req := httptest.NewRequest(http.MethodGet, "/vnc/vnc.html", nil)
-	req.Header.Set("Cookie", "diablet_session=secret-hmac-cookie")
-	req.Header.Set("Authorization", "Bearer secret-master-token")
-	req.Header.Set("Proxy-Authorization", "Basic secret-proxy")
-	rec := httptest.NewRecorder()
-	handler.ServeHTTP(rec, req)
-
-	if rec.Code != http.StatusOK {
-		t.Fatalf("expected 200, got %d", rec.Code)
-	}
-	if seenCookie != "" || seenAuth != "" || seenProxyAuth != "" {
-		t.Fatalf("VNC proxy leaked auth headers to agent websockify: cookie=%q auth=%q proxy=%q", seenCookie, seenAuth, seenProxyAuth)
-	}
-	if got := rec.Header().Get("Set-Cookie"); got != "" {
-		t.Fatalf("VNC proxy failed to strip Set-Cookie from upstream: %q", got)
-	}
-	if got := rec.Header().Get("Cache-Control"); got != "no-store" {
-		t.Fatalf("expected Cache-Control: no-store on .html, got %q", got)
 	}
 }

@@ -319,7 +319,7 @@ func TestOpenAIOAuthPKCEExchangeRefreshAndDisconnect(t *testing.T) {
 	defer mockAPI.Close()
 
 	s := testServer(t, mockAPI.URL+"/v1")
-	mux := s.routes(nil, "")
+	mux := s.routes()
 	s.oauthAuthBase = mockAuth.URL
 	s.oauthAPIBase = mockAPI.URL + "/v1"
 
