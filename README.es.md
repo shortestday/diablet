@@ -17,7 +17,7 @@
 - **Subagente temporal (`scout`).** Interfaz de línea de comandos nativa de Unix (`/usr/local/bin/scout` sobre `/tmp/diablet-scout.sock`) y API HTTP (`/api/scout`). Intenta limitar la recursión a un nivel mediante `SO_PEERCRED` y `/proc/<pid>/stat`, admite como máximo dos ejecuciones simultáneas y dispone de un visor en directo y de un selector de modelo propio.
 - **Proveedores y detección dinámica de los niveles de razonamiento.** Compatible con OpenAI (Chat Completions, Responses API e inicio de sesión oficial **Sign in with ChatGPT** mediante OAuth), OpenRouter, Z.ai, `llama-server`, Ollama, vLLM, SGLang, LM Studio y servidores compatibles con OpenAI. Detecta los niveles disponibles mediante `/props`, `/api/show` y `/models`. Al cambiar a un modelo incompatible con el nivel seleccionado, vuelve a `Auto`.
 - **Protección predeterminada (`diablet-gate`).** Aislamiento mediante dos redes (`internal: true` para `diablet`), proxy de salida basado en `scratch` que previene SSRF y la reasignación de DNS y bloquea los rangos de la LAN, la Tailnet y los servicios de metadatos (`ALLOWED_PRIVATE_UPSTREAMS` vacío por defecto). Incluye `cap_drop: [ALL]`, `no-new-privileges`, un directorio `/config` con permisos `0700 root:root` (archivos secretos `0600`) y autenticación por cookie con HMAC-SHA256.
-- **Observabilidad opcional sin coste cuando está desactivada.** Conecta [Arize Phoenix](https://github.com/Arize-ai/phoenix) mediante un socket Unix privado de solo escritura con permisos `0700`/`0600` (`/run/gate/phoenix.sock`).
+- **Observabilidad opcional sin coste cuando está desactivada.** Conecta [Arize Phoenix](https://github.com/Arize-ai/phoenix) mediante un socket Unix privado de solo escritura con permisos `0700`/`0600` (`/run/gate/phoenix.sock`), con modo **Sin trazas** por sesión (omite spans a Phoenix cuando está activo y omite logs en `.diablet/scouts/`) y **purga completa** por sesión (`?purge=1`).
 
 Consulta la especificación técnica en [ARCHITECTURE.md](./ARCHITECTURE.md), el modelo de amenazas completo en [SECURITY.md](./SECURITY.md), los resultados de las pruebas SOTA, caché KV, recuperación de contexto y subagentes en [BENCHMARKS.md](./BENCHMARKS.md) y el historial de versiones en [CHANGELOG.md](./CHANGELOG.md).
 
@@ -189,6 +189,8 @@ PHOENIX_URL= docker compose up -d diablet
 ```
 
 > **Privacidad.** Al activar Phoenix, se guardan los prompts completos, los comandos de `bash` y las salidas de herramientas en `./phoenix-data`. Su interfaz escucha en `127.0.0.1:6006` con `PHOENIX_ENABLE_AUTH=false`. Mantén el puerto `6006` limitado al bucle local y trata `./phoenix-data` como información sensible.
+>
+> **Modo «Sin trazas» y purga por sesión.** Si usas Diablet con Arize Phoenix activo y necesitas una sesión confidencial, activa **Sin trazas** (`no_trace`) en el pie del compositor: evita enviar spans a Phoenix en esa sesión y en sus subagentes `scout` (y tampoco guarda logs `.diablet/scouts/*.jsonl` en disco, incluso si Phoenix está apagado). Al eliminar una sesión, marca **Purgar artefactos locales exclusivos** (`DELETE /api/sessions/{id}?purge=1`) para borrar al instante sus backups de compactación, logs de `bash`, imágenes, adjuntos y logs de `scout` exclusivos sin tocar archivos compartidos con `/fork`. Ninguna de las dos opciones borra archivos creados por `bash` en `/projects`/`work/`, caché de Chromium, peticiones a proveedores en la nube ni trazas ya enviadas a Phoenix antes de activar **Sin trazas**.
 
 ---
 
