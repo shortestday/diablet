@@ -167,8 +167,8 @@ printf '%s\n' 'Summarize recent git changes' | python3 scripts/diablet_task.py -
 
 See [scripts/diablet.crontab.example](./scripts/diablet.crontab.example) for an `flock`-guarded cron template.
 
-### Optional Arize Phoenix Observability
-When `PHOENIX_URL` is empty, `tracer.go` is a pure no-op. To inspect spans, token counts, and KV-cache hit rates:
+### Optional Arize Phoenix Observability (Recommended)
+We use and strongly recommend **[Arize Phoenix](https://github.com/Arize-ai/phoenix)** to audit real agent spans, token counts, KV-cache hit rates, and `.toolbox/` curation—huge kudos to the Arize Phoenix developers for building such a clean self-hosted observability tool. When `PHOENIX_URL` is empty, `tracer.go` is a pure no-op; to enable it:
 
 ```bash
 # Enable (UI at http://127.0.0.1:6006, private write-only Unix socket for Diablet)
@@ -273,4 +273,5 @@ python3 scripts/migrate_v2_workspace.py --workspace ./workspace --config ./confi
 
 - **Contributing:** bug fixes and security hardening PRs are welcome directly; please open an Issue before proposing new features so we keep all changes aligned with our 4 hard invariants and *The Bitter Lesson*. See [CONTRIBUTING.md](./CONTRIBUTING.md) and [SECURITY.md](./SECURITY.md).
 - **Architectural inspiration:** **[The Bitter Lesson](http://www.incompleteideas.net/IncIdeas/BitterLesson.html)** by Rich Sutton and **[FreeHand](https://github.com/microsoft/FreeHand)** by Microsoft Research.
+- **Observability kudos:** big thanks to the **[Arize Phoenix](https://github.com/Arize-ai/phoenix)** team and contributors—Diablet's empirical benchmarks, KV-cache debugging, and `.toolbox/` curation rely heavily on Phoenix, and we wholeheartedly recommend it.
 - **License:** [MIT License](./LICENSE).

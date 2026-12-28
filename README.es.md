@@ -174,9 +174,9 @@ printf '%s\n' 'Summarize recent git changes' | python3 scripts/diablet_task.py -
 
 En [scripts/diablet.crontab.example](./scripts/diablet.crontab.example) encontrarás una plantilla de cron que evita ejecuciones simultáneas mediante `flock`.
 
-### Observabilidad opcional con Arize Phoenix
+### Observabilidad opcional con Arize Phoenix (recomendado)
 
-Si `PHOENIX_URL` está vacío, `tracer.go` permanece inactivo. Para inspeccionar segmentos de traza, recuentos de tokens y tasas de acierto de la caché KV, usa los siguientes comandos.
+Nosotros usamos y recomendamos firmemente **[Arize Phoenix](https://github.com/Arize-ai/phoenix)** para auditar trazas reales del agente, recuentos de tokens, tasas de acierto de caché KV y curación de `.toolbox/` — un enorme *kudos* a los desarrolladores de Arize Phoenix por crear una herramienta de observabilidad autoalojada tan limpia. Si `PHOENIX_URL` está vacío, `tracer.go` permanece inactivo; para activarlo:
 
 ```bash
 # Enable (UI at http://127.0.0.1:6006, private write-only Unix socket for Diablet)
@@ -281,4 +281,5 @@ python3 scripts/migrate_v2_workspace.py --workspace ./workspace --config ./confi
 
 - **Contribuciones.** Puedes enviar directamente correcciones de errores y mejoras de seguridad mediante una pull request. Para proponer funciones nuevas, abre primero una incidencia. Así mantenemos los cambios alineados con las cuatro invariantes y con *The Bitter Lesson*. Consulta [CONTRIBUTING.md](./CONTRIBUTING.md) y [SECURITY.md](./SECURITY.md).
 - **Inspiración arquitectónica.** **[The Bitter Lesson](http://www.incompleteideas.net/IncIdeas/BitterLesson.html)** de Rich Sutton y **[FreeHand](https://github.com/microsoft/FreeHand)** de Microsoft Research.
+- **Kudos de observabilidad.** Muchas gracias al equipo y colaboradores de **[Arize Phoenix](https://github.com/Arize-ai/phoenix)**: los benchmarks empíricos de Diablet, la depuración de caché KV y la curación de `.toolbox/` se apoyan directamente en Phoenix, y lo recomendamos al 100 %.
 - **Licencia.** [Licencia MIT](./LICENSE).
