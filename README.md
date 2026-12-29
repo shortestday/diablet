@@ -175,7 +175,7 @@ printf '%s\n' 'Summarize recent git changes' | python3 scripts/diablet_task.py -
 See [scripts/diablet.crontab.example](./scripts/diablet.crontab.example) for an `flock`-guarded cron template.
 
 ### Optional Arize Phoenix Observability (Recommended)
-We use and strongly recommend **[Arize Phoenix](https://github.com/Arize-ai/phoenix)** to audit real agent spans, token counts, KV-cache hit rates, and `.toolbox/` curation—huge kudos to the Arize Phoenix developers for building such a clean self-hosted observability tool. When `PHOENIX_URL` is empty, `tracer.go` is a pure no-op; to enable it:
+We use and strongly recommend **[Arize Phoenix](https://github.com/Arize-ai/phoenix)** to audit real agent spans, token counts, KV-cache hit rates, and `.toolbox/` curation—**huge kudos to the Arize Phoenix developers for building such a clean self-hosted observability tool**. When `PHOENIX_URL` is empty, `tracer.go` is a pure no-op; to enable it:
 
 ```bash
 # Enable (UI at http://127.0.0.1:6006, private write-only Unix socket for Diablet)

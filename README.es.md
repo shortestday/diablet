@@ -183,7 +183,7 @@ En [scripts/diablet.crontab.example](./scripts/diablet.crontab.example) encontra
 
 ### Observabilidad opcional con Arize Phoenix (recomendado)
 
-Nosotros usamos y recomendamos firmemente **[Arize Phoenix](https://github.com/Arize-ai/phoenix)** para auditar trazas reales del agente, recuentos de tokens, tasas de acierto de caché KV y curación de `.toolbox/` — un enorme *kudos* a los desarrolladores de Arize Phoenix por crear una herramienta de observabilidad autoalojada tan limpia. Si `PHOENIX_URL` está vacío, `tracer.go` permanece inactivo; para activarlo:
+Nosotros usamos y recomendamos firmemente **[Arize Phoenix](https://github.com/Arize-ai/phoenix)** para auditar trazas reales del agente, recuentos de tokens, tasas de acierto de caché KV y curación de `.toolbox/` — **un enorme *kudos* a los desarrolladores de Arize Phoenix por crear una herramienta de observabilidad autoalojada tan limpia**. Si `PHOENIX_URL` está vacío, `tracer.go` permanece inactivo; para activarlo:
 
 ```bash
 # Enable (UI at http://127.0.0.1:6006, private write-only Unix socket for Diablet)
