@@ -301,7 +301,11 @@ int desktop_terminal(char **title, char **text) {
     if (!gtk_toggle_button_get_active(share_term)) return FALSE;
     VteTerminal *term = active_terminal();
     if (!term) return TRUE;
+#if VTE_CHECK_VERSION(0, 78, 0)
     const char *name = vte_terminal_get_termprop_string(term, VTE_TERMPROP_XTERM_TITLE, NULL);
+#else
+    const char *name = vte_terminal_get_window_title(term);
+#endif
     *title = (char *)(name && *name ? name : g_object_get_data(G_OBJECT(term), "preset-name"));
     glong row;
     vte_terminal_get_cursor_position(term, NULL, &row);
