@@ -15,7 +15,7 @@
 - **Real vision from `bash` (`DIABLET_IMAGE:`):** printing `DIABLET_IMAGE:/path/to/shot.png` saves the image to `$WORKSPACE/.diablet/media/`, displays a thumbnail + lightbox in the chat, and injects it visually into multimodal models.
 - **Editable working memory & resilient context:** visible chat lives in `$WORKSPACE/.diablet/sessions/<id>.jsonl`; the model's editable working copy lives in `$DIABLET_MEMORY`. Includes `/compact`, automatic emergency rescue on context overflow, and a live Context / Usage / Files / Git / Keys inspector.
 - **Ephemeral subagent (`scout`):** Unix-native subagent CLI (`/usr/local/bin/scout` over `/tmp/diablet-scout.sock`) and HTTP API (`/api/scout`) with best-effort depth-1 recursion guard (`SO_PEERCRED` + `/proc/<pid>/stat`), hard 2-concurrent ceiling, live viewer modal, and dedicated worker model selection.
-- **Any provider, dynamic thinking discovery:** works with OpenAI (Chat Completions, Responses API, and official **Sign in with ChatGPT** OAuth), OpenRouter, Z.ai, `llama-server`, Ollama, vLLM, SGLang, LM Studio, and any OpenAI-compatible server. Automatically discovers reasoning effort levels from `/props`, `/api/show`, and `/models` with automatic reset to `Auto` on incompatible model switches.
+- **Any provider, dynamic thinking discovery:** works with OpenAI (Chat Completions, Responses API, and official **Sign in with ChatGPT** OAuth), OpenRouter, Z.ai, `llama-server`, [Tintero](https://github.com/GodGMN/tintero), Ollama, vLLM, SGLang, LM Studio, and any OpenAI-compatible server. Automatically discovers reasoning effort levels from `/props`, `/api/show`, and `/models` with automatic reset to `Auto` on incompatible model switches.
 - **Hardened by default (`diablet-gate`):** two-network isolation (`internal: true` for `diablet`), scratch-based anti-SSRF/anti-DNS-rebinding egress proxy blocking LAN/Tailnet/metadata ranges (`ALLOWED_PRIVATE_UPSTREAMS` empty by default), `cap_drop: [ALL]`, `no-new-privileges`, `0700 root:root` `/config` (`0600` secret files), and HMAC-SHA256 cookie auth.
 - **Optional zero-overhead observability:** plug in [Arize Phoenix](https://github.com/Arize-ai/phoenix) over a private, write-only `0700`/`0600` Unix socket (`/run/gate/phoenix.sock`) with zero overhead when disabled, plus a per-session **No trace** toggle (skips Phoenix spans when enabled and skips `.diablet/scouts/` disk logs) and per-session **deep purge** (`?purge=1`).
 
@@ -75,7 +75,7 @@ tailscale serve --bg http://127.0.0.1:8080
 tailscale serve --bg --https=8445 http://127.0.0.1:8080
 ```
 
-### Connecting Local LLM Servers (llama-server, Ollama, vLLM, LM Studio)
+### Connecting Local LLM Servers (llama-server, Tintero, Ollama, vLLM, LM Studio)
 
 Because `diablet` runs on an isolated `internal: true` Docker network, private LAN and Tailscale IPs are blocked with `HTTP 403` by default. To allow a specific local inference server, add its exact `host:port` to `ALLOWED_PRIVATE_UPSTREAMS` in `.env` and recreate `diablet-gate`:
 
@@ -274,4 +274,6 @@ Full methodology and reproducible commands: [BENCHMARKS.md](./BENCHMARKS.md).
 - **Contributing:** bug fixes and security hardening PRs are welcome directly; please open an Issue before proposing new features so we keep all changes aligned with our 4 hard invariants and *The Bitter Lesson*. See [CONTRIBUTING.md](./CONTRIBUTING.md) and [SECURITY.md](./SECURITY.md).
 - **Architectural inspiration:** **[The Bitter Lesson](http://www.incompleteideas.net/IncIdeas/BitterLesson.html)** by Rich Sutton and **[FreeHand](https://github.com/microsoft/FreeHand)** by Microsoft Research.
 - **Observability kudos:** big thanks to the **[Arize Phoenix](https://github.com/Arize-ai/phoenix)** team and contributors—Diablet's empirical benchmarks, KV-cache debugging, and `.toolbox/` curation rely heavily on Phoenix, and we wholeheartedly recommend it.
+- **Local inference & open-weights kudos:** huge thanks to **[Tintero](https://github.com/GodGMN/tintero)** and **[Qwen4-35B-A3B-Cyber-GGUF](https://huggingface.co/sergiogmn/Qwen4-35B-A3B-Cyber-GGUF)** (by **sergiogmn / GodGMN**) and to **[llama.cpp](https://github.com/ggml-org/llama.cpp)**—the open-source local inference stack we run daily with Diablet for fast, private sessions on consumer hardware.
+- **Open-source foundations:** powered by Go, Docker, and Chromium, with the optional native Linux desktop client built on GTK3, **[WebKitGTK](https://webkitgtk.org/)**, and **[VTE](https://gitlab.gnome.org/GNOME/vte)**.
 - **License:** [MIT License](./LICENSE).
