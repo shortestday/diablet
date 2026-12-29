@@ -13,7 +13,7 @@ void desktop_preset(char **preset);
 void desktop_clear_presets(void);
 void desktop_bookmark(char **bm);
 void desktop_clear_bookmarks(void);
-void desktop_show_bookmarks(int changed);
+void desktop_show_bookmarks(void);
 void desktop_run(char *url, char *start, uintptr_t toggle, uintptr_t editor, uintptr_t bookmarks);
 void desktop_queue(uintptr_t job);
 int desktop_read(uintptr_t job, int screenshot);
@@ -78,42 +78,32 @@ func addBookmark(b bookmark) {
 	defer C.free(unsafe.Pointer(str))
 	link := C.CString(b.URL)
 	defer C.free(unsafe.Pointer(link))
-	C.desktop_bookmark(&[2]*C.char{str, link}[0])
+	C.desktop_bookmark(&[3]*C.char{str, link, nil}[0])
 }
 
 // GTK calls these on the UI thread after the user clicked the star or ×.
 // Only the bookmark editor handle and plain strings cross into Go; nothing
 // here is reachable from the SSE bridge.
-func showBookmarks(editor *bookmarkEditor, changed bool) {
+func showBookmarks(editor *bookmarkEditor) {
 	C.desktop_clear_bookmarks()
 	for _, b := range editor.bookmarks {
 		addBookmark(b)
 	}
-	if changed {
-		C.desktop_show_bookmarks(1)
-	} else {
-		C.desktop_show_bookmarks(0)
-	}
+	C.desktop_show_bookmarks()
 }
 
 //export toggleBookmark
 func toggleBookmark(id C.uintptr_t, page, title *C.char) {
 	e := cgo.Handle(id).Value().(*bookmarkEditor)
-	if err := e.toggle(C.GoString(page), C.GoString(title)); err != nil {
-		showBookmarks(e, false)
-		return
-	}
-	showBookmarks(e, true)
+	_ = e.toggle(C.GoString(page), C.GoString(title))
+	showBookmarks(e)
 }
 
 //export removeBookmark
 func removeBookmark(id C.uintptr_t, index C.uint) {
 	e := cgo.Handle(id).Value().(*bookmarkEditor)
-	if err := e.remove(int(index)); err != nil {
-		showBookmarks(e, false)
-		return
-	}
-	showBookmarks(e, true)
+	_ = e.remove(int(index))
+	showBookmarks(e)
 }
 
 //export savePresets
@@ -137,6 +127,9 @@ func (gtkWindow) run(cfg config, path string, toggle func(bool, bool)) {
 	}
 	bookmarks := cgo.NewHandle(&bookmarkEditor{path: path, bookmarks: cfg.Bookmarks})
 	defer bookmarks.Delete()
+	for _, b := range cfg.Bookmarks {
+		addBookmark(b)
+	}
 	url, start := C.CString(cfg.ServerURL), C.CString(cfg.StartURL)
 	defer C.free(unsafe.Pointer(url))
 	defer C.free(unsafe.Pointer(start))

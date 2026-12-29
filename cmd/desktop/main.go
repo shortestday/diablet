@@ -296,6 +296,9 @@ func (e *bookmarkEditor) save(list []bookmark) error {
 
 // Add the current page, or drop it when that exact URL is already saved.
 func (e *bookmarkEditor) toggle(page, title string) error {
+	if strings.ContainsAny(page, "\r\n\x00") {
+		return errors.New("bookmarks need an http(s) URL with a host and a valid name")
+	}
 	page = strings.TrimSpace(page)
 	next := slices.Clone(e.bookmarks)
 	if i := slices.IndexFunc(next, func(b bookmark) bool { return b.URL == page }); i >= 0 {

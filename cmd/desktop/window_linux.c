@@ -266,32 +266,31 @@ void desktop_clear_bookmarks(void) {
     if (bookmarks) g_ptr_array_set_size(bookmarks, 0);
 }
 
-// Rebuilt on every list change; the stale index is freed with its button.
-typedef struct {
-    guint index;
-    gboolean middle; // set by button-press, consumed by the following clicked
-} BookmarkRow;
-
 static void show_bookmark_rows(void);
 static void destroy_child(GtkWidget *child, gpointer data);
 
-static void open_bookmark(GtkButton *button, BookmarkRow *row) {
-    if (!bookmarks || row->index >= bookmarks->len) return;
-    char *url = g_strdup(((char **)g_ptr_array_index(bookmarks, row->index))[1]);
-    if (row->middle) open_tab(url);
-    else if (active()) navigate(active(), url);
-    g_free(url);
+static void open_bookmark(GtkButton *button, gpointer data) {
+    guint index = GPOINTER_TO_UINT(data);
+    if (!bookmarks || index >= bookmarks->len) return;
+    g_autofree char *url = g_strdup(((char **)g_ptr_array_index(bookmarks, index))[1]);
+    if (active()) navigate(active(), url);
     gtk_widget_hide(bookmark_popover);
 }
 
-// Middle click opens in a new tab; left click keeps GTK's normal "clicked".
-static gboolean middle_bookmark(GtkWidget *button, GdkEventButton *event, BookmarkRow *row) {
-    row->middle = event->button == 2;
-    return FALSE;
+// Middle click opens in a new tab directly (GtkButton does not emit "clicked"
+// for button 2); left click keeps GTK's normal "clicked".
+static gboolean middle_bookmark(GtkWidget *button, GdkEventButton *event, gpointer data) {
+    if (event->button != 2) return FALSE;
+    guint index = GPOINTER_TO_UINT(data);
+    if (!bookmarks || index >= bookmarks->len) return TRUE;
+    g_autofree char *url = g_strdup(((char **)g_ptr_array_index(bookmarks, index))[1]);
+    open_tab(url);
+    gtk_widget_hide(bookmark_popover);
+    return TRUE;
 }
 
 static void remove_bookmark(GtkButton *button, gpointer data) {
-    removeBookmark(bookmark_handle, (uintptr_t)data);
+    removeBookmark(bookmark_handle, GPOINTER_TO_UINT(data));
 }
 
 static GtkWidget *dim_label(const char *text) {
@@ -321,11 +320,8 @@ static void show_bookmark_rows(void) {
             gtk_label_set_ellipsize(GTK_LABEL(name), PANGO_ELLIPSIZE_END);
             gtk_label_set_max_width_chars(GTK_LABEL(name), 32);
         }
-        BookmarkRow *br = g_new0(BookmarkRow, 1);
-        g_object_set_data_full(G_OBJECT(open), "row", br, g_free);
-        br->index = i;
-        g_signal_connect(open, "clicked", G_CALLBACK(open_bookmark), br);
-        g_signal_connect(open, "button-press-event", G_CALLBACK(middle_bookmark), br);
+        g_signal_connect(open, "clicked", G_CALLBACK(open_bookmark), GUINT_TO_POINTER(i));
+        g_signal_connect(open, "button-press-event", G_CALLBACK(middle_bookmark), GUINT_TO_POINTER(i));
         gtk_box_pack_start(row, open, TRUE, TRUE, 0);
         GtkWidget *remove = gtk_button_new_with_label("×");
         gtk_button_set_relief(GTK_BUTTON(remove), GTK_RELIEF_NONE);
@@ -338,14 +334,12 @@ static void show_bookmark_rows(void) {
     gtk_widget_show_all(bookmark_list);
 }
 
-// Called by Go after every bookmark change. A failed save reloads the list
-// that is still on disk and keeps the popover open; a successful one also
-// closes it.
-void desktop_show_bookmarks(int changed) {
+// Called by Go after every bookmark change. Keeps the popover open on row
+// deletion so the user sees the updated list immediately.
+void desktop_show_bookmarks(void) {
     if (!bookmark_list) return;
     show_bookmark_rows();
     update_star();
-    if (changed) gtk_widget_hide(bookmark_popover);
 }
 
 static void toggle_bookmark(GtkButton *button, gpointer data) {
@@ -646,25 +640,22 @@ static gboolean terminal_key(VteTerminal *term, GdkEventKey *event) {
 
 // Clipboard images arrive as a borrowed pixbuf: encode it as PNG in memory,
 // hand base64 to the chat's default script world and release every buffer.
+// pixbuf is owned by GTK (transfer none) — never unref it here.
 static void paste_chat_image(GtkClipboard *clip, GdkPixbuf *pixbuf, gpointer data) {
-    if (!pixbuf) return;
-    if (!chat_view) { g_object_unref(pixbuf); return; }
+    if (!pixbuf || !chat_view) return;
     gsize len = 0;
     gchar *png = NULL;
     GError *error = NULL;
     if (!gdk_pixbuf_save_to_buffer(pixbuf, &png, &len, "png", &error, NULL)) {
         if (error) g_error_free(error);
-        g_object_unref(pixbuf);
         return;
     }
-    g_object_unref(pixbuf);
     if (!png || len == 0 || len > PASTE_MAX_BYTES) { g_free(png); return; }
     g_autofree gchar *b64 = g_base64_encode((const guchar *)png, len);
     g_free(png);
     if (!b64) return;
-    char stamp[32];
-    time_t now = time(NULL);
-    strftime(stamp, sizeof stamp, "%Y%m%d-%H%M%S", localtime(&now));
+    g_autoptr(GDateTime) now = g_date_time_new_now_local();
+    g_autofree char *stamp = g_date_time_format(now, "%Y%m%d-%H%M%S");
     g_autofree char *script = g_strdup_printf(
         "(()=>{const el=document.getElementById('composerWrap');if(!el)return;"
         "const bin=atob('%s');const bytes=new Uint8Array(bin.length);"
@@ -672,7 +663,7 @@ static void paste_chat_image(GtkClipboard *clip, GdkPixbuf *pixbuf, gpointer dat
         "const file=new File([bytes],'screenshot-%s.png',{type:'image/png'});"
         "const dt=new DataTransfer();dt.items.add(file);"
         "el.dispatchEvent(new DragEvent('drop',{bubbles:true,cancelable:true,dataTransfer:dt}));})()",
-        b64, stamp);
+        b64, stamp ? stamp : "pasted");
     webkit_web_view_evaluate_javascript(chat_view, script, -1, NULL, NULL, NULL, NULL, NULL);
 }
 
@@ -687,7 +678,7 @@ static gboolean key(GtkWidget *win, GdkEventKey *event, gpointer data) {
         return mods == (GDK_CONTROL_MASK | GDK_SHIFT_MASK) && terminal_key(VTE_TERMINAL(focus), event);
     }
     if (k == GDK_KEY_t) { new_tab(NULL, NULL); return TRUE; }
-    if (k == GDK_KEY_v && chat_view && focus == GTK_WIDGET(chat_view)) {
+    if (mods == GDK_CONTROL_MASK && k == GDK_KEY_v && chat_view && focus == GTK_WIDGET(chat_view)) {
         // Only an image is handled here; text keeps the native WebKit paste.
         GtkClipboard *clip = gtk_clipboard_get(GDK_SELECTION_CLIPBOARD);
         if (gtk_clipboard_wait_is_text_available(clip)) return FALSE;
@@ -793,8 +784,10 @@ void desktop_run(char *url, char *start, uintptr_t toggle, uintptr_t editor, uin
     g_signal_connect(star, "clicked", G_CALLBACK(toggle_bookmark), NULL);
     bookmark_list = gtk_list_box_new();
     gtk_list_box_set_selection_mode(GTK_LIST_BOX(bookmark_list), GTK_SELECTION_NONE);
+    gtk_container_set_border_width(GTK_CONTAINER(bookmark_list), 6);
     GtkWidget *scroll = gtk_scrolled_window_new(NULL, NULL);
     gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(scroll), GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC);
+    gtk_scrolled_window_set_min_content_width(GTK_SCROLLED_WINDOW(scroll), 240);
     gtk_scrolled_window_set_min_content_height(GTK_SCROLLED_WINDOW(scroll), 48);
     gtk_scrolled_window_set_max_content_height(GTK_SCROLLED_WINDOW(scroll), 360);
     gtk_scrolled_window_set_propagate_natural_height(GTK_SCROLLED_WINDOW(scroll), TRUE);
