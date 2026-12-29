@@ -4,10 +4,25 @@ Optional native Linux client wrapping Diablet's chat alongside an isolated WebKi
 
 ## Build & Run
 
-From the repository root on Debian 13 (VTE 0.80) or Ubuntu/Pop!_OS 24.04 (VTE 0.76+):
+From the repository root with Go, a C compiler, and the OS-native development packages providing `pkg-config` targets `gtk+-3.0`, `webkit2gtk-4.1`, and `vte-2.91` (verified live on Debian 13 with VTE 0.80 and Pop!_OS/Ubuntu 24.04 with VTE 0.76):
 
 ```sh
+# Debian / Ubuntu / Pop!_OS / Mint
 sudo apt install libgtk-3-dev libwebkit2gtk-4.1-dev libvte-2.91-dev pkg-config
+
+# Fedora
+sudo dnf install gtk3-devel webkit2gtk4.1-devel vte291-devel pkgconf-pkg-config
+
+# Arch / CachyOS / Manjaro
+sudo pacman -S gtk3 webkit2gtk-4.1 vte3 pkgconf
+
+# openSUSE
+sudo zypper install gtk3-devel webkit2gtk4-devel vte-devel pkgconf
+```
+
+Then build and run:
+
+```sh
 go build -o diablet-desktop ./cmd/desktop
 ./diablet-desktop
 ```
