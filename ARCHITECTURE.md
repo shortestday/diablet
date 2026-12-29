@@ -56,10 +56,15 @@ diablet/
 ├── output.go                    # Bounded bash output logging (64 KiB inline preview, 8 MiB on disk)
 ├── storage.go                   # Safe unreferenced file review & cleanup
 ├── scout.go                     # Ephemeral /api/scout engine, Unix socket, SO_PEERCRED guard, SSE viewer
+├── bridge.go                    # Opt-in read-only desktop SSE/POST bridge (/api/desktop/* + /desktop-tab)
 ├── tracer.go                    # Optional fire-and-forget Arize Phoenix REST tracer (no-op when disabled)
+├── internal/desktop/            # Shared bridge protocol & AF_UNIX socket transport
 ├── cmd/
 │   ├── gate/main.go             # Scratch ingress/egress sidecar (anti-SSRF, anti-DNS-rebinding, Phoenix sock)
-│   └── scout/main.go            # /usr/local/bin/scout CLI over AF_UNIX (0 deps)
+│   ├── scout/main.go            # /usr/local/bin/scout CLI over AF_UNIX (0 deps)
+│   ├── desktop-tab/main.go      # /usr/local/bin/desktop-tab read-only browser tab CLI over AF_UNIX (0 deps)
+│   ├── desktop-term/main.go     # /usr/local/bin/desktop-term read-only terminal CLI over AF_UNIX (0 deps)
+│   └── desktop/                 # Optional Linux GTK3 + WebKitGTK 4.1 + VTE 2.91 native desktop client
 ├── index.html                   # Complete native UI (Obsidian & Ember theme, split canvas, modals, PWA)
 ├── prompt.txt                   # Normal mode physical environment prompt
 ├── prompt-b.txt                 # Intense mode prompt (+2 lines of adaptive exploration)

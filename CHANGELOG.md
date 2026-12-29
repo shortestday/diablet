@@ -4,6 +4,23 @@ All notable changes to Diablet are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/).
 
+## [2.1.0] - 2026-12-29
+
+### Added
+- Optional native Linux desktop client (`cmd/desktop`, `diablet-desktop`) built with Go + OS-native GTK3, WebKitGTK 4.1, and VTE 2.91 (zero Electron, zero `require` entries in `go.mod`):
+  - Single fused Obsidian & Ember `GtkHeaderBar` with collapsible **Browser** (`Ctrl+B`) and **Terminal** (`Ctrl+J`) panes, isolated `chat/` and `browser/` WebKit profiles, and dark Obsidian & Ember `about:blank` portal (switching back to a white canvas on `http(s)` pages so unstyled HTML and WebKit error pages stay legible).
+  - Browser **bookmarks** (`☆`/`★` toggle + `▾` popover with middle-click new tab and instant `×` removal) persisted atomically (`0600`) in `~/.config/diablet-desktop/config.json`.
+  - Direct clipboard image paste (**`Ctrl+V`**) into the chat composer via native `GtkClipboard` PNG encoding (working around WebKitGTK's `<textarea>` image-paste limitation without touching `index.html` or the server).
+  - Multi-tab local **VTE 2.91 terminal drawer** with literal-argv presets (no `sh -c`), live GTK `⚙` preset manager dialog without restarting, `VTE < 0.78` compatibility fallback (`vte_terminal_get_window_title`), and distinct preset launcher pills vs active Ember-dot tabs.
+- Strictly **read-only, opt-in desktop bridge** (`bridge.go`, `internal/desktop/`, `/api/desktop/{events,reply,status}`, and static CLIs `/usr/local/bin/desktop-tab` and `/usr/local/bin/desktop-term` over `/tmp/diablet-scout.sock`):
+  - Independent `Share tab` and `Share term` toggles defaulting to `OFF` (`503` when off or disconnected, mid-flight revocation, single-client `replaced` disconnect).
+  - Reads only the single active browser tab (isolated `"diablet-read"` script world or visible PNG snapshot) or active terminal's plain text buffer (~500 scrollback lines, 128 KiB UTF-8 tail cap); zero remote keystrokes, stdin injection, or preset launching.
+- Added `python-is-python3` and `file` to the default runtime Docker image based on real Arize Phoenix trace auditing.
+
+### Changed
+- **Removed the entire VNC/X11 stack** (`tigervnc-standalone-server`, `openbox`, `novnc`, `websockify`, `/vnc/` reverse proxy, and X11 startup steps), shrinking the runtime image by ~340 MB. The agent now drives headless Chromium (`--headless=new`, CDP on `127.0.0.1:9222` only) and Canvas starts closed by default, reserved for sandboxed `/preview/<port>/` mini-app previews.
+- Updated GitHub Actions CI (`.github/workflows/ci.yml`) and `AGENTS.md` to verify `./cmd/desktop-tab`, `./cmd/desktop-term`, and `CGO_ENABLED=0` `./cmd/desktop` alongside the core packages.
+
 ## [2.0.4] - 2026-12-28
 
 ### Added
@@ -47,6 +64,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - OpenAI Chat Completions and native Responses API transports (KV-cache optimized), official **Sign in with ChatGPT** OAuth 2.0 PKCE, and dynamic thinking level discovery (`/props`, `/api/show`, `/models`) with automatic reset to `Auto`.
 - Defense-in-depth `diablet-gate` sidecar (`scratch`, read-only, anti-SSRF/anti-DNS-rebinding egress proxy, `internal: true` isolated network), scoped device keys (`/api/devices`), async `/api/tasks`, Git checkpoints/undo/worktrees, `.toolbox/INDEX.md` + `/commands`, and optional Arize Phoenix tracing over a private write-only Unix socket.
 
+[2.1.0]: https://github.com/shortestday/diablet/compare/v2.0.4...v2.1.0
 [2.0.4]: https://github.com/shortestday/diablet/compare/v2.0.3...v2.0.4
 [2.0.3]: https://github.com/shortestday/diablet/compare/v2.0.2...v2.0.3
 [2.0.2]: https://github.com/shortestday/diablet/compare/v2.0.1...v2.0.2

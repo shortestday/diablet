@@ -27,16 +27,23 @@ jobs:
           fi
 
       - name: Go vet
-        run: go vet . ./cmd/gate ./cmd/scout
+        run: |
+          go vet . ./cmd/gate ./cmd/scout ./cmd/desktop-tab ./cmd/desktop-term
+          CGO_ENABLED=0 go vet ./cmd/desktop
 
       - name: Go test (race + shuffle)
-        run: go test -count=1 -shuffle=on -race . ./cmd/gate ./cmd/scout
+        run: |
+          go test -count=1 -shuffle=on -race . ./cmd/gate ./cmd/scout ./cmd/desktop-tab ./cmd/desktop-term
+          CGO_ENABLED=0 go test -count=1 -shuffle=on ./cmd/desktop
 
       - name: Static Go builds
         run: |
           CGO_ENABLED=0 go build -o /dev/null .
           CGO_ENABLED=0 go build -o /dev/null ./cmd/gate
           CGO_ENABLED=0 go build -o /dev/null ./cmd/scout
+          CGO_ENABLED=0 go build -o /dev/null ./cmd/desktop-tab
+          CGO_ENABLED=0 go build -o /dev/null ./cmd/desktop-term
+          CGO_ENABLED=0 go build -o /dev/null ./cmd/desktop
 
       - name: Python stdlib script tests
         run: python3 -m unittest scripts.test_diablet_task scripts.test_workspace_snapshot scripts.test_migrate_v2_workspace scripts.test_isolation
