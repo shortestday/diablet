@@ -333,6 +333,38 @@ static GtkWidget *chat_link(WebKitWebView *source, WebKitNavigationAction *actio
     return NULL;
 }
 
+// Allow notifications only for the operator's Diablet chat origin (never browser tabs).
+static void init_chat_notifications(WebKitWebContext *ctx, gpointer data) {
+    WebKitSecurityOrigin *origin = webkit_security_origin_new_for_uri((const char *)data);
+    if (!origin) return;
+    GList *allowed = g_list_prepend(NULL, origin);
+    webkit_web_context_initialize_notification_permissions(ctx, allowed, NULL);
+    g_list_free_full(allowed, (GDestroyNotify)webkit_security_origin_unref);
+}
+
+static gboolean chat_permission(WebKitWebView *view, WebKitPermissionRequest *req, gpointer data) {
+    if (!WEBKIT_IS_NOTIFICATION_PERMISSION_REQUEST(req)) return FALSE;
+    webkit_permission_request_allow(req);
+    return TRUE;
+}
+
+static gboolean chat_notify(WebKitWebView *view, WebKitNotification *notif, gpointer data) {
+    GDBusConnection *bus = g_bus_get_sync(G_BUS_TYPE_SESSION, NULL, NULL);
+    if (!bus) return FALSE;
+    const char *title = webkit_notification_get_title(notif);
+    const char *body = webkit_notification_get_body(notif);
+    GVariantBuilder actions, hints;
+    g_variant_builder_init(&actions, G_VARIANT_TYPE("as"));
+    g_variant_builder_init(&hints, G_VARIANT_TYPE("a{sv}"));
+    g_dbus_connection_call(bus, "org.freedesktop.Notifications", "/org/freedesktop/Notifications",
+        "org.freedesktop.Notifications", "Notify",
+        g_variant_new("(susssasa{sv}i)", "Diablet", (guint32)0, "dialog-information",
+            title && *title ? title : "Diablet", body ? body : "", &actions, &hints, (gint32)-1),
+        NULL, G_DBUS_CALL_FLAGS_NONE, -1, NULL, NULL, NULL);
+    g_object_unref(bus);
+    return TRUE;
+}
+
 static void enter_url(GtkEntry *entry, gpointer data) {
     navigate(active(), gtk_entry_get_text(entry));
 }
@@ -858,6 +890,8 @@ void desktop_run(char *url, char *start, uintptr_t toggle, uintptr_t editor, uin
     gtk_paned_pack1(vertical, GTK_WIDGET(paned), TRUE, TRUE);
     terminal_panel(editor);
     WebKitWebContext *chat = profile("chat");
+    g_signal_connect_data(chat, "initialize-notification-permissions",
+        G_CALLBACK(init_chat_notifications), g_strdup(url), (GClosureNotify)g_free, 0);
     browser = profile("browser");
     GtkWidget *left = webkit_web_view_new_with_context(chat);
     chat_view = WEBKIT_WEB_VIEW(left);
@@ -865,6 +899,8 @@ void desktop_run(char *url, char *start, uintptr_t toggle, uintptr_t editor, uin
     set_bg(WEBKIT_WEB_VIEW(left), "#191817");
     gtk_paned_pack1(paned, left, TRUE, TRUE);
     g_signal_connect(left, "create", G_CALLBACK(chat_link), NULL);
+    g_signal_connect(left, "permission-request", G_CALLBACK(chat_permission), NULL);
+    g_signal_connect(left, "show-notification", G_CALLBACK(chat_notify), NULL);
     webkit_web_view_load_uri(WEBKIT_WEB_VIEW(left), url);
 
     panel = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
