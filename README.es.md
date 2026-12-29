@@ -5,7 +5,7 @@
 **Un espacio de trabajo para programar con IA en tu propio servidor, sin dependencias externas de código.** Diablet usa la biblioteca estándar de Go y un único archivo `index.html` nativo. Se distribuye en Docker con Chromium en modo headless. Ofrece a cualquier modelo de lenguaje, local o de última generación, **una herramienta universal (`bash`)**, **memoria JSONL transparente y editable**, **vistas previas de miniapps locales** en el ordenador o el móvil y **un perímetro de red con controles de salida**. Se inspira en **[The Bitter Lesson](http://www.incompleteideas.net/IncIdeas/BitterLesson.html)** de Rich Sutton y en **[FreeHand](https://github.com/microsoft/FreeHand)** de Microsoft Research.
 
 <p align="center">
-  <img src="./docs/demo.gif" alt="Demostración de Diablet en directo. El agente crea un monitor de latencia local con bash, lo abre en el lienzo y lo inspecciona visualmente con DIABLET_IMAGE" width="100%">
+  <img src="./docs/hero-v2.1.png" alt="Diablet v2.1.0: espacio de trabajo de IA autoalojado sin dependencias externas y cliente nativo Linux opcional en GTK3, WebKitGTK y VTE" width="100%">
 </p>
 
 - **0 dependencias en el servidor.** Solo se usa la biblioteca estándar de Go (`go.mod` no contiene ninguna entrada `require`) y los 5 binarios de servidor y CLI compilan estáticos con `CGO_ENABLED=0`. *(El cliente de escritorio Linux opcional en `cmd/desktop` enlaza únicamente bibliotecas nativas firmadas del sistema operativo: GTK3, WebKitGTK 4.1 y VTE 2.91.)*

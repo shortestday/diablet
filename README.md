@@ -5,7 +5,7 @@
 **A self-hosted AI coding workspace with zero external code dependencies.** Pure Go stdlib + one native `index.html`, packaged in Docker with headless Chromium. Give any frontier or local LLM **one universal tool (`bash`)**, **transparent editable JSONL memory**, **local mini-app previews** on desktop or phone, and a **hardened egress ring**—inspired by **[The Bitter Lesson](http://www.incompleteideas.net/IncIdeas/BitterLesson.html)** (Rich Sutton) and **[Microsoft Research's FreeHand](https://github.com/microsoft/FreeHand)**.
 
 <p align="center">
-  <img src="./docs/demo.gif" alt="Diablet live demo: agent builds a local latency monitor via bash, opens it in Canvas, and inspects it visually with DIABLET_IMAGE" width="100%">
+  <img src="./docs/hero-v2.1.png" alt="Diablet v2.1.0: zero-dependency self-hosted AI coding workspace with optional native Linux GTK3, WebKitGTK, and VTE desktop client" width="100%">
 </p>
 
 - **0 backend dependencies:** pure Go standard library (`go.mod` has zero `require` entries); all 5 server and CLI binaries compile statically with `CGO_ENABLED=0`. *(The optional Linux desktop wrapper in `cmd/desktop` links only signed OS-native GTK3, WebKitGTK 4.1, and VTE 2.91 libraries.)*
