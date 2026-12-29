@@ -80,7 +80,7 @@ An empty `cmd` launches `$SHELL` (or `/bin/bash`). Every process runs in `$HOME`
 ## Shortcuts
 
 - `Ctrl+B` / `Ctrl+J`: toggle the browser / terminal pane.
-- Outside VTE: `Ctrl+T` / `Ctrl+W` open / close a browser tab; `Ctrl++`, `Ctrl+-`, `Ctrl+0` adjust or reset browser zoom.
+- Outside VTE: `Ctrl+T` / `Ctrl+W` open / close a browser tab; `Ctrl++`, `Ctrl+-`, `Ctrl+0`, or `Ctrl+scroll` adjust or reset browser zoom; `F12` or `Ctrl+Shift+I` (and right-click *Inspect Element*) toggle WebKit DevTools in the browser pane.
 - Inside VTE: `Ctrl+Shift+C` copies, `Ctrl+Shift+V` pastes, `Ctrl+Shift+W` closes the tab, and `Ctrl+Shift++` / `Ctrl+Shift+-` / `Ctrl+Shift+0` adjust or reset terminal font size. `Ctrl+C`, `Ctrl+D`, `Ctrl+W`, and `Ctrl+T` pass straight through to the shell.
 
 ## Privacy & Read-Only Bridge

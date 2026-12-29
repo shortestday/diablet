@@ -281,15 +281,37 @@ static const char NEW_TAB_HTML[] =
     "<p><kbd>Ctrl+T</kbd> new tab &middot; <kbd>Ctrl+B</kbd> hide &middot; <kbd>Share tab</kbd> lets the agent read this tab</p>"
     "</div></body></html>";
 
+static gboolean scroll_zoom(GtkWidget *widget, GdkEventScroll *event, gpointer data) {
+    if (!(event->state & GDK_CONTROL_MASK)) return FALSE;
+    double delta = 0;
+    if (event->direction == GDK_SCROLL_UP) delta = 0.1;
+    else if (event->direction == GDK_SCROLL_DOWN) delta = -0.1;
+    else if (event->direction == GDK_SCROLL_SMOOTH && event->delta_y != 0) delta = event->delta_y < 0 ? 0.1 : -0.1;
+    else return FALSE;
+    WebKitWebView *view = WEBKIT_WEB_VIEW(widget);
+    webkit_web_view_set_zoom_level(view, CLAMP(webkit_web_view_get_zoom_level(view) + delta, 0.3, 5.0));
+    return TRUE;
+}
+
+static void toggle_inspector(WebKitWebView *view) {
+    if (!view) return;
+    WebKitWebInspector *insp = webkit_web_view_get_inspector(view);
+    if (webkit_web_inspector_get_web_view(insp)) webkit_web_inspector_close(insp);
+    else webkit_web_inspector_show(insp);
+}
+
 static void attach_tab(WebKitWebView *view, gpointer data) {
     // Web content must never hide the native sharing indicator.
-    webkit_settings_set_enable_fullscreen(webkit_web_view_get_settings(view), FALSE);
+    WebKitSettings *settings = webkit_web_view_get_settings(view);
+    webkit_settings_set_enable_fullscreen(settings, FALSE);
+    webkit_settings_set_enable_developer_extras(settings, TRUE);
     set_bg(view, "#0d0d0c"); // until navigate()/sync_bg decide otherwise
     GtkWidget *label = gtk_label_new("New tab");
     GtkWidget *header = tab_header(label, GTK_WIDGET(view), G_CALLBACK(close_tab));
     g_signal_connect_object(view, "notify::title", G_CALLBACK(update_title), label, 0);
     g_signal_connect(view, "notify::uri", G_CALLBACK(sync_uri), NULL);
     g_signal_connect(view, "notify::uri", G_CALLBACK(sync_bg), NULL);
+    g_signal_connect(view, "scroll-event", G_CALLBACK(scroll_zoom), NULL);
     g_signal_connect(view, "create", G_CALLBACK(popup), NULL);
     g_signal_connect(view, "close", G_CALLBACK(close_tab), NULL);
     int i = gtk_notebook_append_page(tabs, GTK_WIDGET(view), header);
@@ -793,14 +815,22 @@ static void paste_chat_image(GtkClipboard *clip, GdkPixbuf *pixbuf, gpointer dat
 }
 
 static gboolean key(GtkWidget *win, GdkEventKey *event, gpointer data) {
+    GtkWidget *focus = gtk_window_get_focus(GTK_WINDOW(win));
+    GdkModifierType mods = event->state & gtk_accelerator_get_default_mod_mask();
+    if (event->keyval == GDK_KEY_F12 && !VTE_IS_TERMINAL(focus) && gtk_widget_get_visible(panel)) {
+        toggle_inspector(active());
+        return TRUE;
+    }
     if (!(event->state & GDK_CONTROL_MASK)) return FALSE;
     guint k = gdk_keyval_to_lower(event->keyval);
-    GdkModifierType mods = event->state & gtk_accelerator_get_default_mod_mask();
     if (mods == GDK_CONTROL_MASK && k == GDK_KEY_b) { toggle_panel(NULL, NULL); return TRUE; }
     if (mods == GDK_CONTROL_MASK && k == GDK_KEY_j) { toggle_terminal(NULL, NULL); return TRUE; }
-    GtkWidget *focus = gtk_window_get_focus(GTK_WINDOW(win));
     if (VTE_IS_TERMINAL(focus)) {
         return mods == (GDK_CONTROL_MASK | GDK_SHIFT_MASK) && terminal_key(VTE_TERMINAL(focus), event);
+    }
+    if (mods == (GDK_CONTROL_MASK | GDK_SHIFT_MASK) && k == GDK_KEY_i && gtk_widget_get_visible(panel)) {
+        toggle_inspector(active());
+        return TRUE;
     }
     if (k == GDK_KEY_t) { new_tab(NULL, NULL); return TRUE; }
     if (mods == GDK_CONTROL_MASK && k == GDK_KEY_v && chat_view && focus == GTK_WIDGET(chat_view)) {
@@ -946,9 +976,15 @@ void desktop_run(char *url, char *start, uintptr_t toggle, uintptr_t editor, uin
     gtk_menu_button_set_popover(GTK_MENU_BUTTON(menu), bookmark_popover);
     gtk_box_pack_start(nav, menu, FALSE, FALSE, 0);
     show_bookmark_rows();
-    nav_button(nav, "+", G_CALLBACK(new_tab));
     tabs = GTK_NOTEBOOK(gtk_notebook_new());
     gtk_notebook_set_scrollable(tabs, TRUE);
+    GtkWidget *add_tab = gtk_button_new_with_label("+");
+    gtk_button_set_relief(GTK_BUTTON(add_tab), GTK_RELIEF_NONE);
+    gtk_widget_set_focus_on_click(add_tab, FALSE);
+    gtk_widget_set_tooltip_text(add_tab, "New tab (Ctrl+T)");
+    g_signal_connect(add_tab, "clicked", G_CALLBACK(new_tab), NULL);
+    gtk_widget_show(add_tab);
+    gtk_notebook_set_action_widget(tabs, add_tab, GTK_PACK_END);
     gtk_box_pack_start(GTK_BOX(panel), GTK_WIDGET(tabs), TRUE, TRUE, 0);
     g_signal_connect_after(tabs, "switch-page", G_CALLBACK(switch_tab), NULL);
     open_tab(start);
