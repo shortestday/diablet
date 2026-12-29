@@ -59,6 +59,40 @@ abre `$SHELL` o, en su defecto, `/bin/bash`. En otro caso, cada elemento de
 en `$HOME` **en tu PC**, con tus permisos, no dentro del contenedor. Utiliza
 solo presets de confianza. Ni WebKit ni VTE heredan `DIABLET_AUTH_TOKEN`.
 
+## Favoritos del navegador
+
+En la barra de navegación, entre la barra de URL y `+`, hay dos controles:
+
+- **☆ / ★** guarda o quita la página activa. Se desactiva en `about:blank` y en
+  URLs que no son `http(s)`. El nombre sale del título de la pestaña (o del host
+  si no tiene título).
+- **▾** despliega los favoritos guardados. Un clic abre la página en la pestaña
+  activa; clic central la abre en una pestaña nueva; `×` la elimina al instante.
+  La lista se desplaza si crece y muestra *No bookmarks yet* si está vacía.
+
+Los favoritos se guardan en `bookmarks` dentro de `config.json` (mismo archivo
+y permisos `0600` que el resto; `server_url`, `token`, `start_url`, `terminals`
+y cualquier otra clave del archivo se preservan). Solo se admiten URLs
+`http://` o `https://` con host, sin duplicados exactos. El puente de
+compartición no puede leerlos ni modificarlos.
+
+```json
+{
+  "bookmarks": [
+    {"name": "Docs", "url": "https://docs.ejemplo.org/"},
+    {"name": "Local", "url": "http://127.0.0.1:8080/"}
+  ]
+}
+```
+
+## Pegar capturas en el chat
+
+Con el foco en el chat, **Ctrl+V** pega texto con normalidad; si el portapapeles
+solo contiene una imagen (por ejemplo, un recorte de pantalla), se convierte a
+PNG en memoria (máximo 10 MiB) y se envía al composer como
+`screenshot-AAAAMMDD-HHMMSS.png`, igual que si la arrastraras. No afecta al
+navegador derecho ni a la terminal.
+
 ## Atajos
 
 - `Ctrl+B` / `Ctrl+J`: mostrar u ocultar el navegador / la terminal.

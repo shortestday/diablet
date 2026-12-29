@@ -18,11 +18,17 @@ type terminalPreset struct {
 	Cmd  []string `json:"cmd"`
 }
 
+type bookmark struct {
+	Name string `json:"name"`
+	URL  string `json:"url"`
+}
+
 type config struct {
 	ServerURL string           `json:"server_url"`
 	Token     string           `json:"token"`
 	StartURL  string           `json:"start_url,omitempty"`
 	Terminals []terminalPreset `json:"terminals,omitempty"`
+	Bookmarks []bookmark       `json:"bookmarks,omitempty"`
 }
 
 // Only quoting and escaping have special meaning. There is no shell expansion.
@@ -148,7 +154,39 @@ func (cfg *config) validate() error {
 	if cfg.StartURL == "" {
 		cfg.StartURL = "about:blank"
 	}
-	return cfg.validateTerminals()
+	if err := cfg.validateTerminals(); err != nil {
+		return err
+	}
+	return cfg.validateBookmarks()
+}
+
+// Only pages the browser can open are worth keeping. Repeated URLs keep their
+// first entry, so the popover, the star and the file always show the same list.
+func (cfg *config) validateBookmarks() error {
+	seen := make(map[string]bool, len(cfg.Bookmarks))
+	kept := cfg.Bookmarks[:0]
+	for _, b := range cfg.Bookmarks {
+		// Reject control characters before trimming, so a hidden "\n" cannot
+		// ride along inside what later looks like a clean URL.
+		if strings.ContainsAny(b.URL, "\r\n\x00") {
+			return errors.New("bookmarks need an http(s) URL with a host and a valid name")
+		}
+		b.Name, b.URL = strings.TrimSpace(b.Name), strings.TrimSpace(b.URL)
+		u, err := url.Parse(b.URL)
+		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" || strings.ContainsRune(b.Name, 0) {
+			return errors.New("bookmarks need an http(s) URL with a host and a valid name")
+		}
+		if b.Name == "" {
+			b.Name = u.Hostname()
+		}
+		if seen[b.URL] {
+			continue
+		}
+		seen[b.URL] = true
+		kept = append(kept, b)
+	}
+	cfg.Bookmarks = kept
+	return nil
 }
 
 func (cfg *config) validateTerminals() error {
@@ -221,6 +259,56 @@ func (e *presetEditor) save(remove int, name, raw string) error {
 	}
 	e.presets = next.Terminals
 	return nil
+}
+
+// Only the GTK thread edits this list. Commit the new state after the rename,
+// so a failed save leaves the star, the popover and disk in agreement.
+type bookmarkEditor struct {
+	path      string
+	bookmarks []bookmark
+}
+
+func (e *bookmarkEditor) save(list []bookmark) error {
+	next := config{Bookmarks: list}
+	if err := next.validateBookmarks(); err != nil {
+		return err
+	}
+	// Re-read the file, never the effective config. Keep even unknown fields
+	// and leave absent credentials absent.
+	fields := make(map[string]json.RawMessage)
+	if err := readConfig(e.path, &fields); err != nil {
+		return err
+	}
+	if fields == nil {
+		return errors.New("invalid config.json")
+	}
+	data, err := json.Marshal(next.Bookmarks)
+	if err != nil {
+		return err
+	}
+	fields["bookmarks"] = data
+	if err := saveConfig(e.path, fields); err != nil {
+		return err
+	}
+	e.bookmarks = next.Bookmarks
+	return nil
+}
+
+// Add the current page, or drop it when that exact URL is already saved.
+func (e *bookmarkEditor) toggle(page, title string) error {
+	page = strings.TrimSpace(page)
+	next := slices.Clone(e.bookmarks)
+	if i := slices.IndexFunc(next, func(b bookmark) bool { return b.URL == page }); i >= 0 {
+		return e.save(slices.Delete(next, i, i+1))
+	}
+	return e.save(append(next, bookmark{Name: title, URL: page}))
+}
+
+func (e *bookmarkEditor) remove(index int) error {
+	if index < 0 || index >= len(e.bookmarks) {
+		return errors.New("invalid bookmark index")
+	}
+	return e.save(slices.Delete(slices.Clone(e.bookmarks), index, index+1))
 }
 
 func start() error {

@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -294,6 +295,238 @@ func TestPresetEditorRejectsInvalidChanges(t *testing.T) {
 		t.Fatal(err)
 	}
 	reject(0, "", "")
+}
+
+func TestValidateBookmarks(t *testing.T) {
+	valid := []bookmark{
+		{Name: " Docs ", URL: " https://example.test/a "},
+		{Name: "", URL: "http://plain.test"},
+		{Name: " \t ", URL: "https://host.test:8443/path?x=1#f"},
+	}
+	for _, bad := range []bookmark{
+		{Name: "js", URL: "javascript:alert(1)"},
+		{Name: "file", URL: "file:///etc/passwd"},
+		{Name: "data", URL: "data:text/html,x"},
+		{Name: "ftp", URL: "ftp://host.test/"},
+		{Name: "nul", URL: "https://example.test/\x00"},
+		{Name: "nul", URL: "https://example.test/" + "\n"},
+		{Name: "cr", URL: "https://example.test/\rhidden"},
+		{Name: "nohost", URL: "http://"},
+		{Name: "scheme only", URL: "https://?q=1"},
+		{Name: "relative", URL: "example.test"},
+		{Name: "nul\x00name", URL: "https://example.test/"},
+	} {
+		cfg := config{ServerURL: "https://example.test", Token: "test", Bookmarks: []bookmark{bad}}
+		if cfg.validate() == nil {
+			t.Errorf("accepted invalid bookmark %#v", bad)
+		}
+	}
+	cfg := config{ServerURL: "https://example.test/", Token: "test", Bookmarks: valid}
+	if err := cfg.validate(); err != nil {
+		t.Fatal(err)
+	}
+	want := []bookmark{
+		{Name: "Docs", URL: "https://example.test/a"},
+		{Name: "plain.test", URL: "http://plain.test"},
+		{Name: "host.test", URL: "https://host.test:8443/path?x=1#f"},
+	}
+	if !reflect.DeepEqual(cfg.Bookmarks, want) {
+		t.Fatalf("got %#v, want %#v", cfg.Bookmarks, want)
+	}
+	// Deduplicate exact URLs (after trimming), keeping the first name.
+	cfg.Bookmarks = []bookmark{{Name: "First", URL: "https://dup.test/"}, {Name: "Second", URL: "https://dup.test/"}}
+	if err := cfg.validate(); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(cfg.Bookmarks, []bookmark{{Name: "First", URL: "https://dup.test/"}}) {
+		t.Fatalf("dedup failed: %#v", cfg.Bookmarks)
+	}
+	if cfg.Bookmarks = nil; cfg.validate() != nil || cfg.Bookmarks != nil {
+		t.Fatal("nil bookmarks must stay nil and valid")
+	}
+}
+
+func TestBookmarkEditor(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "desktop", "config.json")
+	disk := config{ServerURL: "https://saved.test/", Token: " saved ", StartURL: "https://start.test/",
+		Bookmarks: []bookmark{{Name: "Old", URL: "https://old.test/"}}}
+	if err := saveConfig(path, disk); err != nil {
+		t.Fatal(err)
+	}
+	editor := bookmarkEditor{path: path, bookmarks: disk.Bookmarks}
+	local := bookmark{Name: "127.0.0.1", URL: "http://127.0.0.1:8080/"}
+	docs := bookmark{Name: "Docs", URL: "https://docs.test/guide"}
+	check := func(want ...bookmark) {
+		t.Helper()
+		disk.Bookmarks = want
+		if disk.Bookmarks == nil {
+			disk.Bookmarks = []bookmark{} // the file keeps an explicit [] after the last removal
+		}
+		got, err := loadConfig(path) // also enforces 0600
+		if err != nil || !reflect.DeepEqual(got, disk) || len(editor.bookmarks) != len(want) {
+			t.Fatalf("disk: %#v (%v); editor: %#v; want %#v", got, err, editor.bookmarks, disk)
+		}
+		for i := range want {
+			if editor.bookmarks[i] != want[i] {
+				t.Fatalf("editor[%d] = %#v, want %#v", i, editor.bookmarks[i], want[i])
+			}
+		}
+		info, err := os.Stat(path)
+		if err != nil || info.Mode().Perm() != 0600 {
+			t.Fatalf("permissions: %v (%v)", info.Mode().Perm(), err)
+		}
+	}
+	// Toggle: add (host fallback), add, remove by toggling again.
+	if err := editor.toggle(" http://127.0.0.1:8080/ ", ""); err != nil {
+		t.Fatal(err)
+	}
+	check(bookmark{Name: "Old", URL: "https://old.test/"}, local)
+	if err := editor.toggle("https://docs.test/guide", "  Docs  "); err != nil {
+		t.Fatal(err)
+	}
+	check(bookmark{Name: "Old", URL: "https://old.test/"}, local, docs)
+	if err := editor.toggle("https://docs.test/guide", "ignored"); err != nil {
+		t.Fatal(err)
+	}
+	check(bookmark{Name: "Old", URL: "https://old.test/"}, local)
+	// Remove by index.
+	if err := editor.remove(0); err != nil {
+		t.Fatal(err)
+	}
+	check(local)
+	if err := editor.remove(0); err != nil {
+		t.Fatal(err)
+	}
+	check()
+	// External changes to unrelated fields survive every save.
+	disk.Token = "rotated"
+	disk.StartURL = "about:blank"
+	if err := saveConfig(path, disk); err != nil {
+		t.Fatal(err)
+	}
+	if err := editor.toggle("https://new.test", ""); err != nil {
+		t.Fatal(err)
+	}
+	check(bookmark{Name: "new.test", URL: "https://new.test"})
+	// Bookmarks never invent or rewrite other sections on disk.
+	raw, err := os.ReadFile(path)
+	if err != nil || strings.Contains(string(raw), "terminals") || !strings.Contains(string(raw), `"token":"rotated"`) {
+		t.Fatalf("unrelated sections changed: %s (%v)", raw, err)
+	}
+}
+
+func TestBookmarkEditorPreservesUnknownFields(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.json")
+	editor := bookmarkEditor{path: path}
+	if err := editor.toggle("https://one.test", "One"); err != nil {
+		t.Fatal(err)
+	}
+	var fields map[string]json.RawMessage
+	if err := readConfig(path, &fields); err != nil || len(fields) != 1 || fields["bookmarks"] == nil {
+		t.Fatalf("expected only bookmarks for a new file, got %v (%v)", fields, err)
+	}
+	const extra = `{"n":12345678901234567890}`
+	fields["future"] = json.RawMessage(extra)
+	fields["token"] = json.RawMessage(`"kept"`)
+	fields["start_url"] = json.RawMessage(`""`)
+	fields["terminals"] = json.RawMessage(`[{"name":"X","cmd":["echo"]}]`)
+	if err := saveConfig(path, fields); err != nil {
+		t.Fatal(err)
+	}
+	if err := editor.remove(0); err != nil {
+		t.Fatal(err)
+	}
+	fields = nil
+	if err := readConfig(path, &fields); err != nil || len(fields) != 5 || string(fields["future"]) != extra ||
+		string(fields["token"]) != `"kept"` || string(fields["start_url"]) != `""` ||
+		string(fields["terminals"]) != `[{"name":"X","cmd":["echo"]}]` {
+		t.Fatalf("lost unrelated fields: %v (%v)", fields, err)
+	}
+	// The editor list on disk is authoritative for the next editor instance.
+	next := bookmarkEditor{path: path}
+	if err := next.toggle("https://two.test", "Two"); err != nil {
+		t.Fatal(err)
+	}
+	stored, err := loadConfig(path)
+	if err != nil || !reflect.DeepEqual(stored.Bookmarks, []bookmark{{Name: "Two", URL: "https://two.test"}}) ||
+		!reflect.DeepEqual(stored.Terminals, []terminalPreset{{Name: "X", Cmd: []string{"echo"}}}) || stored.Token != "kept" {
+		t.Fatalf("unexpected stored config: %#v (%v)", stored, err)
+	}
+}
+
+func TestBookmarkEditorRejectsInvalidAndDiskErrors(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.json")
+	initial := []bookmark{{Name: "Keep", URL: "https://keep.test/"}}
+	if err := saveConfig(path, config{ServerURL: "https://example.test", Token: "t", Bookmarks: initial}); err != nil {
+		t.Fatal(err)
+	}
+	editor := bookmarkEditor{path: path, bookmarks: slices.Clone(initial)}
+	reject := func(run func() error, label string) {
+		t.Helper()
+		before, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if run() == nil {
+			t.Fatalf("accepted %s", label)
+		}
+		after, err := os.ReadFile(path)
+		if err != nil || string(before) != string(after) || !reflect.DeepEqual(editor.bookmarks, initial) {
+			t.Fatalf("%s: failed save changed file or memory", label)
+		}
+	}
+	reject(func() error { return editor.toggle("javascript:alert(1)", "x") }, "javascript: URL")
+	reject(func() error { return editor.toggle("file:///etc/passwd", "x") }, "file: URL")
+	reject(func() error { return editor.toggle("https://bad.test/\x00", "x") }, "NUL in URL")
+	reject(func() error { return editor.toggle("about:blank", "x") }, "about:blank")
+	reject(func() error { return editor.remove(1) }, "index out of range")
+	reject(func() error { return editor.remove(-1) }, "negative index")
+	reject(func() error { return editor.save([]bookmark{{Name: "nul\x00", URL: "https://x.test/"}}) }, "NUL in name")
+	// Corrupt file: nothing changes, memory stays consistent with the last good state.
+	if err := os.WriteFile(path, []byte("{broken"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	reject(func() error { return editor.toggle("https://another.test", "x") }, "corrupt config.json")
+	if err := saveConfig(path, config{Bookmarks: initial}); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(path, 0644); err != nil {
+		t.Fatal(err)
+	}
+	reject(func() error { return editor.remove(0) }, "insecure permissions")
+	// Unwritable directory: the rename fails and the in-memory list is kept.
+	dir := t.TempDir()
+	blocked := filepath.Join(dir, "config.json")
+	if err := saveConfig(blocked, config{Bookmarks: initial}); err != nil {
+		t.Fatal(err)
+	}
+	e2 := bookmarkEditor{path: blocked, bookmarks: slices.Clone(initial)}
+	if err := os.Chmod(dir, 0500); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Chmod(dir, 0700)
+	if err := e2.toggle("https://blocked.test", "x"); err == nil {
+		t.Fatal("save into a read-only directory unexpectedly succeeded")
+	}
+	if !reflect.DeepEqual(e2.bookmarks, initial) {
+		t.Fatal("memory diverged from disk after a failed save")
+	}
+	// After the failure, a valid change still works and persists once writable.
+	if err := os.Chmod(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := e2.toggle("https://blocked.test", "Blocked"); err != nil {
+		t.Fatal(err)
+	}
+	stored, err := loadConfig(blocked)
+	if err != nil || !reflect.DeepEqual(stored.Bookmarks, []bookmark{initial[0], {Name: "Blocked", URL: "https://blocked.test"}}) {
+		t.Fatalf("unexpected bookmarks after recovery: %#v (%v)", stored.Bookmarks, err)
+	}
+	// No stray temp files from the failed atomic writes.
+	entries, err := os.ReadDir(dir)
+	if err != nil || len(entries) != 1 || entries[0].Name() != "config.json" {
+		t.Fatalf("unexpected files: %v (%v)", entries, err)
+	}
 }
 
 func TestConfig(t *testing.T) {

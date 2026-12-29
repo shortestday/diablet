@@ -19,6 +19,11 @@ static GtkBox *preset_buttons;
 static int term_height = 320;
 static WebKitWebContext *browser;
 static int split = 720;
+static WebKitWebView *chat_view;
+static GPtrArray *bookmarks;
+static GtkWidget *bookmark_popover, *bookmark_list;
+static GtkButton *star;
+static uintptr_t bookmark_handle;
 
 int desktop_init(void) {
     return gtk_init_check(NULL, NULL);
@@ -86,10 +91,43 @@ static void toggle_panel(GtkButton *button, gpointer data) {
     show_panel(!gtk_widget_get_visible(panel));
 }
 
+static gboolean web_uri(const char *uri) {
+    return uri && (g_str_has_prefix(uri, "http://") || g_str_has_prefix(uri, "https://"));
+}
+
+static void set_bg(WebKitWebView *view, const char *color) {
+    GdkRGBA rgba;
+    gdk_rgba_parse(&rgba, color);
+    webkit_web_view_set_background_color(view, &rgba);
+}
+
+// Dark for the chat and for about:blank (no white flash on a new tab), light
+// for every real page: WebKit error pages, .txt files and CSS-less HTML all
+// draw black text and were unreadable on the dark background.
+static void sync_bg(WebKitWebView *view, GParamSpec *prop, gpointer data) {
+    set_bg(view, web_uri(webkit_web_view_get_uri(view)) ? "#ffffff" : "#0d0d0c");
+}
+
+static void update_star(void) {
+    if (!star) return;
+    WebKitWebView *view = active();
+    const char *uri = view ? webkit_web_view_get_uri(view) : NULL;
+    gboolean saved = FALSE;
+    if (web_uri(uri)) {
+        for (guint i = 0; bookmarks && i < bookmarks->len; i++) {
+            if (g_str_equal(((char **)g_ptr_array_index(bookmarks, i))[1], uri)) { saved = TRUE; break; }
+        }
+    }
+    gtk_button_set_label(star, saved ? "★" : "☆");
+    gtk_widget_set_sensitive(GTK_WIDGET(star), web_uri(uri));
+    gtk_widget_set_tooltip_text(GTK_WIDGET(star), saved ? "Remove bookmark" : "Bookmark this page");
+}
+
 static void sync_uri(WebKitWebView *view, GParamSpec *prop, gpointer data) {
     if (!view || view != active()) return;
     const char *uri = webkit_web_view_get_uri(view);
     gtk_entry_set_text(address, uri && !g_str_equal(uri, "about:blank") ? uri : "");
+    update_star();
 }
 
 static void switch_tab(GtkNotebook *book, GtkWidget *page, guint index, gpointer data) {
@@ -161,20 +199,15 @@ static const char NEW_TAB_HTML[] =
     "<p><kbd>Ctrl+T</kbd> new tab &middot; <kbd>Ctrl+B</kbd> hide &middot; <kbd>Share tab</kbd> lets the agent read this tab</p>"
     "</div></body></html>";
 
-static void set_dark_bg(WebKitWebView *view) {
-    GdkRGBA dark;
-    gdk_rgba_parse(&dark, "#0d0d0c");
-    webkit_web_view_set_background_color(view, &dark);
-}
-
 static void attach_tab(WebKitWebView *view, gpointer data) {
     // Web content must never hide the native sharing indicator.
     webkit_settings_set_enable_fullscreen(webkit_web_view_get_settings(view), FALSE);
-    set_dark_bg(view);
+    set_bg(view, "#0d0d0c"); // until navigate()/sync_bg decide otherwise
     GtkWidget *label = gtk_label_new("New tab");
     GtkWidget *header = tab_header(label, GTK_WIDGET(view), G_CALLBACK(close_tab));
     g_signal_connect_object(view, "notify::title", G_CALLBACK(update_title), label, 0);
     g_signal_connect(view, "notify::uri", G_CALLBACK(sync_uri), NULL);
+    g_signal_connect(view, "notify::uri", G_CALLBACK(sync_bg), NULL);
     g_signal_connect(view, "create", G_CALLBACK(popup), NULL);
     g_signal_connect(view, "close", G_CALLBACK(close_tab), NULL);
     int i = gtk_notebook_append_page(tabs, GTK_WIDGET(view), header);
@@ -190,6 +223,7 @@ static void navigate(WebKitWebView *view, const char *input) {
     g_strstrip(value);
     if (!view || !*value) return;
     if (g_str_equal(value, "about:blank")) {
+        set_bg(view, "#0d0d0c");
         webkit_web_view_load_html(view, NEW_TAB_HTML, "about:blank");
         return;
     }
@@ -198,6 +232,7 @@ static void navigate(WebKitWebView *view, const char *input) {
         if (strstr(value, "://")) return;
         url = g_strconcat("https://", value, NULL);
     }
+    set_bg(view, "#ffffff");
     webkit_web_view_load_uri(view, url ? url : value);
 }
 
@@ -218,6 +253,107 @@ static GtkWidget *chat_link(WebKitWebView *source, WebKitNavigationAction *actio
 
 static void enter_url(GtkEntry *entry, gpointer data) {
     navigate(active(), gtk_entry_get_text(entry));
+}
+
+// Each immutable vector is [name, url, NULL]. They come only from the local
+// config file through Go, and are freed together with the array.
+void desktop_bookmark(char **bm) {
+    if (!bookmarks) bookmarks = g_ptr_array_new_with_free_func((GDestroyNotify)g_strfreev);
+    g_ptr_array_add(bookmarks, g_strdupv(bm));
+}
+
+void desktop_clear_bookmarks(void) {
+    if (bookmarks) g_ptr_array_set_size(bookmarks, 0);
+}
+
+// Rebuilt on every list change; the stale index is freed with its button.
+typedef struct {
+    guint index;
+    gboolean middle; // set by button-press, consumed by the following clicked
+} BookmarkRow;
+
+static void show_bookmark_rows(void);
+static void destroy_child(GtkWidget *child, gpointer data);
+
+static void open_bookmark(GtkButton *button, BookmarkRow *row) {
+    if (!bookmarks || row->index >= bookmarks->len) return;
+    char *url = g_strdup(((char **)g_ptr_array_index(bookmarks, row->index))[1]);
+    if (row->middle) open_tab(url);
+    else if (active()) navigate(active(), url);
+    g_free(url);
+    gtk_widget_hide(bookmark_popover);
+}
+
+// Middle click opens in a new tab; left click keeps GTK's normal "clicked".
+static gboolean middle_bookmark(GtkWidget *button, GdkEventButton *event, BookmarkRow *row) {
+    row->middle = event->button == 2;
+    return FALSE;
+}
+
+static void remove_bookmark(GtkButton *button, gpointer data) {
+    removeBookmark(bookmark_handle, (uintptr_t)data);
+}
+
+static GtkWidget *dim_label(const char *text) {
+    GtkWidget *label = gtk_label_new(text);
+    gtk_label_set_xalign(GTK_LABEL(label), 0);
+    gtk_style_context_add_class(gtk_widget_get_style_context(label), GTK_STYLE_CLASS_DIM_LABEL);
+    return label;
+}
+
+static void show_bookmark_rows(void) {
+    gtk_container_foreach(GTK_CONTAINER(bookmark_list), destroy_child, NULL);
+    if (!bookmarks || !bookmarks->len) {
+        gtk_container_add(GTK_CONTAINER(bookmark_list), dim_label("No bookmarks yet"));
+    }
+    for (guint i = 0; bookmarks && i < bookmarks->len; i++) {
+        char **bm = g_ptr_array_index(bookmarks, i);
+        GtkBox *row = GTK_BOX(gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 4));
+        gtk_container_set_border_width(GTK_CONTAINER(row), 2);
+        GtkWidget *open = gtk_button_new_with_label(bm[0]);
+        gtk_widget_set_tooltip_text(open, bm[1]);
+        gtk_widget_set_hexpand(open, TRUE);
+        gtk_button_set_relief(GTK_BUTTON(open), GTK_RELIEF_NONE);
+        gtk_button_set_always_show_image(GTK_BUTTON(open), TRUE);
+        GtkWidget *name = gtk_bin_get_child(GTK_BIN(open));
+        if (GTK_IS_LABEL(name)) {
+            gtk_label_set_xalign(GTK_LABEL(name), 0);
+            gtk_label_set_ellipsize(GTK_LABEL(name), PANGO_ELLIPSIZE_END);
+            gtk_label_set_max_width_chars(GTK_LABEL(name), 32);
+        }
+        BookmarkRow *br = g_new0(BookmarkRow, 1);
+        g_object_set_data_full(G_OBJECT(open), "row", br, g_free);
+        br->index = i;
+        g_signal_connect(open, "clicked", G_CALLBACK(open_bookmark), br);
+        g_signal_connect(open, "button-press-event", G_CALLBACK(middle_bookmark), br);
+        gtk_box_pack_start(row, open, TRUE, TRUE, 0);
+        GtkWidget *remove = gtk_button_new_with_label("×");
+        gtk_button_set_relief(GTK_BUTTON(remove), GTK_RELIEF_NONE);
+        gtk_widget_set_tooltip_text(remove, "Remove bookmark");
+        gtk_widget_set_focus_on_click(remove, FALSE);
+        g_signal_connect(remove, "clicked", G_CALLBACK(remove_bookmark), GUINT_TO_POINTER(i));
+        gtk_box_pack_end(row, remove, FALSE, FALSE, 0);
+        gtk_container_add(GTK_CONTAINER(bookmark_list), GTK_WIDGET(row));
+    }
+    gtk_widget_show_all(bookmark_list);
+}
+
+// Called by Go after every bookmark change. A failed save reloads the list
+// that is still on disk and keeps the popover open; a successful one also
+// closes it.
+void desktop_show_bookmarks(int changed) {
+    if (!bookmark_list) return;
+    show_bookmark_rows();
+    update_star();
+    if (changed) gtk_widget_hide(bookmark_popover);
+}
+
+static void toggle_bookmark(GtkButton *button, gpointer data) {
+    WebKitWebView *view = active();
+    const char *uri = view ? webkit_web_view_get_uri(view) : NULL;
+    if (!web_uri(uri)) return;
+    const char *title = webkit_web_view_get_title(view);
+    toggleBookmark(bookmark_handle, (char *)uri, (char *)(title && *title ? title : ""));
 }
 
 static void new_tab(GtkButton *button, gpointer data) { open_tab("about:blank"); }
@@ -506,6 +642,40 @@ static gboolean terminal_key(VteTerminal *term, GdkEventKey *event) {
     return TRUE;
 }
 
+#define PASTE_MAX_BYTES (10 * 1024 * 1024)
+
+// Clipboard images arrive as a borrowed pixbuf: encode it as PNG in memory,
+// hand base64 to the chat's default script world and release every buffer.
+static void paste_chat_image(GtkClipboard *clip, GdkPixbuf *pixbuf, gpointer data) {
+    if (!pixbuf) return;
+    if (!chat_view) { g_object_unref(pixbuf); return; }
+    gsize len = 0;
+    gchar *png = NULL;
+    GError *error = NULL;
+    if (!gdk_pixbuf_save_to_buffer(pixbuf, &png, &len, "png", &error, NULL)) {
+        if (error) g_error_free(error);
+        g_object_unref(pixbuf);
+        return;
+    }
+    g_object_unref(pixbuf);
+    if (!png || len == 0 || len > PASTE_MAX_BYTES) { g_free(png); return; }
+    g_autofree gchar *b64 = g_base64_encode((const guchar *)png, len);
+    g_free(png);
+    if (!b64) return;
+    char stamp[32];
+    time_t now = time(NULL);
+    strftime(stamp, sizeof stamp, "%Y%m%d-%H%M%S", localtime(&now));
+    g_autofree char *script = g_strdup_printf(
+        "(()=>{const el=document.getElementById('composerWrap');if(!el)return;"
+        "const bin=atob('%s');const bytes=new Uint8Array(bin.length);"
+        "for(let i=0;i<bin.length;i++)bytes[i]=bin.charCodeAt(i);"
+        "const file=new File([bytes],'screenshot-%s.png',{type:'image/png'});"
+        "const dt=new DataTransfer();dt.items.add(file);"
+        "el.dispatchEvent(new DragEvent('drop',{bubbles:true,cancelable:true,dataTransfer:dt}));})()",
+        b64, stamp);
+    webkit_web_view_evaluate_javascript(chat_view, script, -1, NULL, NULL, NULL, NULL, NULL);
+}
+
 static gboolean key(GtkWidget *win, GdkEventKey *event, gpointer data) {
     if (!(event->state & GDK_CONTROL_MASK)) return FALSE;
     guint k = gdk_keyval_to_lower(event->keyval);
@@ -517,6 +687,15 @@ static gboolean key(GtkWidget *win, GdkEventKey *event, gpointer data) {
         return mods == (GDK_CONTROL_MASK | GDK_SHIFT_MASK) && terminal_key(VTE_TERMINAL(focus), event);
     }
     if (k == GDK_KEY_t) { new_tab(NULL, NULL); return TRUE; }
+    if (k == GDK_KEY_v && chat_view && focus == GTK_WIDGET(chat_view)) {
+        // Only an image is handled here; text keeps the native WebKit paste.
+        GtkClipboard *clip = gtk_clipboard_get(GDK_SELECTION_CLIPBOARD);
+        if (gtk_clipboard_wait_is_text_available(clip)) return FALSE;
+        if (gtk_clipboard_wait_is_image_available(clip)) {
+            gtk_clipboard_request_image(clip, paste_chat_image, NULL);
+            return TRUE;
+        }
+    }
     WebKitWebView *view = active();
     if (!view || !gtk_widget_get_visible(panel)) return FALSE;
     double zoom = webkit_web_view_get_zoom_level(view);
@@ -560,7 +739,7 @@ static void button(GtkBox *box, const char *label, GCallback cb) {
     g_signal_connect(b, "clicked", cb, NULL);
 }
 
-void desktop_run(char *url, char *start, uintptr_t toggle, uintptr_t editor) {
+void desktop_run(char *url, char *start, uintptr_t toggle, uintptr_t editor, uintptr_t bookmarks_editor) {
     GtkWidget *win = gtk_window_new(GTK_WINDOW_TOPLEVEL);
     gtk_window_set_title(GTK_WINDOW(win), "Diablet");
     gtk_window_set_default_size(GTK_WINDOW(win), 1440, 900);
@@ -584,8 +763,9 @@ void desktop_run(char *url, char *start, uintptr_t toggle, uintptr_t editor) {
     WebKitWebContext *chat = profile("chat");
     browser = profile("browser");
     GtkWidget *left = webkit_web_view_new_with_context(chat);
+    chat_view = WEBKIT_WEB_VIEW(left);
     webkit_settings_set_enable_fullscreen(webkit_web_view_get_settings(WEBKIT_WEB_VIEW(left)), FALSE);
-    set_dark_bg(WEBKIT_WEB_VIEW(left));
+    set_bg(WEBKIT_WEB_VIEW(left), "#0d0d0c");
     gtk_paned_pack1(paned, left, TRUE, TRUE);
     g_signal_connect(left, "create", G_CALLBACK(chat_link), NULL);
     webkit_web_view_load_uri(WEBKIT_WEB_VIEW(left), url);
@@ -603,6 +783,32 @@ void desktop_run(char *url, char *start, uintptr_t toggle, uintptr_t editor) {
     gtk_entry_set_placeholder_text(address, "https://");
     gtk_box_pack_start(nav, GTK_WIDGET(address), TRUE, TRUE, 0);
     g_signal_connect(address, "activate", G_CALLBACK(enter_url), NULL);
+    bookmark_handle = bookmarks_editor;
+    star = GTK_BUTTON(gtk_button_new_with_label("☆"));
+    gtk_button_set_relief(star, GTK_RELIEF_NONE);
+    gtk_widget_set_focus_on_click(GTK_WIDGET(star), FALSE);
+    gtk_widget_set_sensitive(GTK_WIDGET(star), FALSE);
+    gtk_widget_set_tooltip_text(GTK_WIDGET(star), "Bookmark this page");
+    gtk_box_pack_start(nav, GTK_WIDGET(star), FALSE, FALSE, 0);
+    g_signal_connect(star, "clicked", G_CALLBACK(toggle_bookmark), NULL);
+    bookmark_list = gtk_list_box_new();
+    gtk_list_box_set_selection_mode(GTK_LIST_BOX(bookmark_list), GTK_SELECTION_NONE);
+    GtkWidget *scroll = gtk_scrolled_window_new(NULL, NULL);
+    gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(scroll), GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC);
+    gtk_scrolled_window_set_min_content_height(GTK_SCROLLED_WINDOW(scroll), 48);
+    gtk_scrolled_window_set_max_content_height(GTK_SCROLLED_WINDOW(scroll), 360);
+    gtk_scrolled_window_set_propagate_natural_height(GTK_SCROLLED_WINDOW(scroll), TRUE);
+    gtk_container_add(GTK_CONTAINER(scroll), bookmark_list);
+    bookmark_popover = gtk_popover_new(NULL);
+    gtk_container_add(GTK_CONTAINER(bookmark_popover), scroll);
+    GtkWidget *menu = gtk_menu_button_new();
+    gtk_button_set_label(GTK_BUTTON(menu), "▾");
+    gtk_button_set_relief(GTK_BUTTON(menu), GTK_RELIEF_NONE);
+    gtk_widget_set_focus_on_click(menu, FALSE);
+    gtk_widget_set_tooltip_text(menu, "Bookmarks");
+    gtk_menu_button_set_popover(GTK_MENU_BUTTON(menu), bookmark_popover);
+    gtk_box_pack_start(nav, menu, FALSE, FALSE, 0);
+    show_bookmark_rows();
     button(nav, "+", G_CALLBACK(new_tab));
     tabs = GTK_NOTEBOOK(gtk_notebook_new());
     gtk_notebook_set_scrollable(tabs, TRUE);
@@ -612,6 +818,7 @@ void desktop_run(char *url, char *start, uintptr_t toggle, uintptr_t editor) {
     gtk_widget_show_all(win);
     gtk_main();
     g_clear_pointer(&presets, g_ptr_array_unref);
+    g_clear_pointer(&bookmarks, g_ptr_array_unref);
     g_object_unref(chat);
     g_object_unref(browser);
 }

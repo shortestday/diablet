@@ -11,7 +11,10 @@ int desktop_init(void);
 int desktop_configure(char **url, char **token);
 void desktop_preset(char **preset);
 void desktop_clear_presets(void);
-void desktop_run(char *url, char *start, uintptr_t toggle, uintptr_t editor);
+void desktop_bookmark(char **bm);
+void desktop_clear_bookmarks(void);
+void desktop_show_bookmarks(int changed);
+void desktop_run(char *url, char *start, uintptr_t toggle, uintptr_t editor, uintptr_t bookmarks);
 void desktop_queue(uintptr_t job);
 int desktop_read(uintptr_t job, int screenshot);
 int desktop_terminal(char **title, char **text);
@@ -69,6 +72,50 @@ func addPreset(p terminalPreset) {
 	C.desktop_preset(&args[0])
 }
 
+// Each vector is [name, url, NULL]; GTK copies both strings before returning.
+func addBookmark(b bookmark) {
+	str := C.CString(b.Name)
+	defer C.free(unsafe.Pointer(str))
+	link := C.CString(b.URL)
+	defer C.free(unsafe.Pointer(link))
+	C.desktop_bookmark(&[2]*C.char{str, link}[0])
+}
+
+// GTK calls these on the UI thread after the user clicked the star or ×.
+// Only the bookmark editor handle and plain strings cross into Go; nothing
+// here is reachable from the SSE bridge.
+func showBookmarks(editor *bookmarkEditor, changed bool) {
+	C.desktop_clear_bookmarks()
+	for _, b := range editor.bookmarks {
+		addBookmark(b)
+	}
+	if changed {
+		C.desktop_show_bookmarks(1)
+	} else {
+		C.desktop_show_bookmarks(0)
+	}
+}
+
+//export toggleBookmark
+func toggleBookmark(id C.uintptr_t, page, title *C.char) {
+	e := cgo.Handle(id).Value().(*bookmarkEditor)
+	if err := e.toggle(C.GoString(page), C.GoString(title)); err != nil {
+		showBookmarks(e, false)
+		return
+	}
+	showBookmarks(e, true)
+}
+
+//export removeBookmark
+func removeBookmark(id C.uintptr_t, index C.uint) {
+	e := cgo.Handle(id).Value().(*bookmarkEditor)
+	if err := e.remove(int(index)); err != nil {
+		showBookmarks(e, false)
+		return
+	}
+	showBookmarks(e, true)
+}
+
 //export savePresets
 func savePresets(id C.uintptr_t, remove C.int, name, command *C.char) *C.char {
 	e := cgo.Handle(id).Value().(*presetEditor)
@@ -88,12 +135,14 @@ func (gtkWindow) run(cfg config, path string, toggle func(bool, bool)) {
 	for _, p := range cfg.Terminals {
 		addPreset(p)
 	}
+	bookmarks := cgo.NewHandle(&bookmarkEditor{path: path, bookmarks: cfg.Bookmarks})
+	defer bookmarks.Delete()
 	url, start := C.CString(cfg.ServerURL), C.CString(cfg.StartURL)
 	defer C.free(unsafe.Pointer(url))
 	defer C.free(unsafe.Pointer(start))
 	h := cgo.NewHandle(toggle)
 	defer h.Delete()
-	C.desktop_run(url, start, C.uintptr_t(h), C.uintptr_t(editor))
+	C.desktop_run(url, start, C.uintptr_t(h), C.uintptr_t(editor), C.uintptr_t(bookmarks))
 }
 
 //export desktopToggle
