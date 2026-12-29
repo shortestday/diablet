@@ -23,10 +23,80 @@ static WebKitWebView *chat_view;
 static GPtrArray *bookmarks;
 static GtkWidget *bookmark_popover, *bookmark_list;
 static GtkButton *star;
+static GtkWidget *browser_btn, *term_btn;
 static uintptr_t bookmark_handle;
 
+static const char OBSIDIAN_CSS[] =
+    "window, dialog { background-color: #111110; color: #faf7f2; }"
+    "headerbar { background-color: #111110; background-image: none; color: #faf7f2;"
+    "  border-bottom: 1px solid rgba(250,242,228,0.10); box-shadow: none; min-height: 36px; padding: 2px 8px; }"
+    "headerbar .title { color: #e2dfda; font-weight: 600; }"
+    "headerbar button.titlebutton { background-color: transparent; border-color: transparent; color: #b0aba5; padding: 2px 6px; }"
+    "headerbar button.titlebutton:hover { background-color: #2b2927; color: #faf7f2; }"
+    "button { background-color: #191817; background-image: none; color: #e2dfda;"
+    "  border: 1px solid rgba(250,242,228,0.11); border-radius: 7px; box-shadow: none;"
+    "  padding: 3px 9px; min-height: 24px; min-width: 24px; text-shadow: none; }"
+    "button:hover { background-color: #2b2927; color: #faf7f2; border-color: rgba(250,242,228,0.22); }"
+    "button:active, button:checked { background-color: #2b2927; color: #faf7f2; }"
+    "button:disabled { color: #5f5a55; border-color: transparent; }"
+    "button.flat { background-color: transparent; border-color: transparent; color: #c3beb7; }"
+    "button.flat:hover { background-color: #211f1e; color: #faf7f2; }"
+    "button.panel-on { background-color: rgba(255,128,83,0.14); border-color: rgba(255,128,83,0.45); color: #ffa27c; }"
+    "button.panel-on:hover { background-color: rgba(255,128,83,0.22); color: #faf7f2; }"
+    "button.star-saved { color: #ff8053; }"
+    "button.destructive-action, button.destructive-action:checked {"
+    "  background-color: rgba(220,58,46,0.24); border-color: #ff6b6b; color: #ffd4d4; font-weight: 600; }"
+    "button.destructive-action:hover { background-color: rgba(220,58,46,0.36); color: #ffffff; }"
+    ".diablet-nav { background-color: #141312; border-bottom: 1px solid rgba(250,242,228,0.09); padding: 4px 6px; }"
+    ".diablet-term-bar { background-color: #111110; border-top: 1px solid rgba(250,242,228,0.12);"
+    "  border-bottom: 1px solid rgba(250,242,228,0.08); padding: 2px 6px; }"
+    ".diablet-term-bar button { font-weight: 500; color: #c3beb7; padding: 2px 8px; }"
+    ".diablet-term-bar button:hover { color: #ffa27c; background-color: rgba(255,128,83,0.10); }"
+    "entry { background-color: #111110; background-image: none; color: #faf7f2; caret-color: #ff8053;"
+    "  border: 1px solid rgba(250,242,228,0.12); border-radius: 7px; box-shadow: none; padding: 3px 9px; min-height: 26px; }"
+    "entry:focus { border-color: #ff8053; box-shadow: inset 0 0 0 1px rgba(255,128,83,0.25); }"
+    "notebook { background-color: #111110; border: none; }"
+    "notebook > header { background-color: #141312; border-color: rgba(250,242,228,0.09); box-shadow: none; padding: 0; }"
+    "notebook > header > tabs > tab { background-color: transparent; background-image: none; color: #b0aba5;"
+    "  border: none; border-bottom: 2px solid transparent; box-shadow: none; padding: 4px 8px; min-height: 26px; }"
+    "notebook > header > tabs > tab:hover { color: #e2dfda; background-color: rgba(255,248,240,0.04); }"
+    "notebook > header > tabs > tab:checked { color: #faf7f2; background-color: #191817;"
+    "  border-bottom: 2px solid #ff8053; box-shadow: none; }"
+    "notebook > header > tabs > tab button { padding: 0 3px; min-height: 18px; min-width: 18px; border-radius: 4px; }"
+    "paned > separator { background-color: rgba(250,242,228,0.10); background-image: none; min-width: 2px; min-height: 2px; }"
+    "popover, popover.background { background-color: #191817; color: #faf7f2;"
+    "  border: 1px solid rgba(250,242,228,0.16); border-radius: 10px; box-shadow: 0 10px 28px rgba(0,0,0,0.55); }"
+    "scrolledwindow, viewport { background-color: transparent; border-color: rgba(250,242,228,0.10); }"
+    "list, list row { background-color: transparent; color: #e2dfda; }"
+    "list row:hover { background-color: rgba(255,248,240,0.05); border-radius: 6px; }"
+    "scrollbar { background-color: transparent; border: none; }"
+    "scrollbar slider { background-color: rgba(250,242,228,0.20); border-radius: 99px; min-width: 5px; min-height: 5px; }"
+    "scrollbar slider:hover { background-color: rgba(255,128,83,0.45); }"
+    ".dim-label { color: #8f8982; }"
+    ".error { color: #ff9897; }";
+
+static void set_class(GtkWidget *w, const char *cls, gboolean on) {
+    if (!w) return;
+    GtkStyleContext *ctx = gtk_widget_get_style_context(w);
+    if (on) gtk_style_context_add_class(ctx, cls);
+    else gtk_style_context_remove_class(ctx, cls);
+}
+
+static void apply_theme(void) {
+    GtkSettings *settings = gtk_settings_get_default();
+    if (settings) g_object_set(settings, "gtk-application-prefer-dark-theme", TRUE, NULL);
+    GdkScreen *screen = gdk_screen_get_default();
+    if (!screen) return;
+    GtkCssProvider *css = gtk_css_provider_new();
+    gtk_css_provider_load_from_data(css, OBSIDIAN_CSS, -1, NULL);
+    gtk_style_context_add_provider_for_screen(screen, GTK_STYLE_PROVIDER(css), GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
+    g_object_unref(css);
+}
+
 int desktop_init(void) {
-    return gtk_init_check(NULL, NULL);
+    int ok = gtk_init_check(NULL, NULL);
+    if (ok) apply_theme();
+    return ok;
 }
 
 int desktop_configure(char **url, char **token) {
@@ -85,6 +155,7 @@ static void show_panel(gboolean visible) {
         split = gtk_paned_get_position(paned);
         gtk_widget_hide(panel);
     }
+    set_class(browser_btn, "panel-on", visible);
 }
 
 static void toggle_panel(GtkButton *button, gpointer data) {
@@ -119,6 +190,7 @@ static void update_star(void) {
         }
     }
     gtk_button_set_label(star, saved ? "★" : "☆");
+    set_class(GTK_WIDGET(star), "star-saved", saved);
     gtk_widget_set_sensitive(GTK_WIDGET(star), web_uri(uri));
     gtk_widget_set_tooltip_text(GTK_WIDGET(star), saved ? "Remove bookmark" : "Bookmark this page");
 }
@@ -374,6 +446,7 @@ static void hide_terminal(void) {
     if (!gtk_widget_get_visible(term_panel)) return;
     term_height = gtk_widget_get_allocated_height(GTK_WIDGET(vertical)) - gtk_paned_get_position(vertical);
     gtk_widget_hide(term_panel);
+    set_class(term_btn, "panel-on", FALSE);
     gtk_widget_grab_focus(gtk_paned_get_child1(paned));
 }
 
@@ -407,8 +480,8 @@ static void open_terminal(GtkButton *button, gpointer data) {
     char **preset = data;
     VteTerminal *term = VTE_TERMINAL(vte_terminal_new());
     GdkRGBA fg, bg;
-    gdk_rgba_parse(&fg, "#e6ebf4");
-    gdk_rgba_parse(&bg, "#0d1117");
+    gdk_rgba_parse(&fg, "#faf7f2");
+    gdk_rgba_parse(&bg, "#111110");
     vte_terminal_set_colors(term, &fg, &bg, NULL, 0);
     vte_terminal_set_scrollback_lines(term, 10000);
     g_object_set_data_full(G_OBJECT(term), "preset-name", g_strdup(preset[0]), g_free);
@@ -436,6 +509,7 @@ static void toggle_terminal(GtkButton *button, gpointer data) {
         return;
     }
     gtk_widget_show(term_panel);
+    set_class(term_btn, "panel-on", TRUE);
     int height = gtk_widget_get_allocated_height(GTK_WIDGET(vertical));
     gtk_paned_set_position(vertical, MAX(0, height - term_height));
     VteTerminal *term = active_terminal();
@@ -575,6 +649,7 @@ static void terminal_panel(uintptr_t editor) {
     term_panel = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
     gtk_paned_pack2(vertical, term_panel, FALSE, FALSE);
     GtkBox *bar = GTK_BOX(gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 3));
+    set_class(GTK_WIDGET(bar), "diablet-term-bar", TRUE);
     gtk_box_pack_start(GTK_BOX(term_panel), GTK_WIDGET(bar), FALSE, FALSE, 0);
     GtkWidget *scroll = gtk_scrolled_window_new(NULL, NULL);
     gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(scroll), GTK_POLICY_AUTOMATIC, GTK_POLICY_NEVER);
@@ -712,10 +787,10 @@ static void toggle_share(GtkToggleButton *button, gpointer handle) {
     desktopToggle((uintptr_t)handle, gtk_toggle_button_get_active(share_tab), gtk_toggle_button_get_active(share_term));
 }
 
-static GtkToggleButton *share_button(GtkBox *bar, const char *label, uintptr_t toggle) {
+static GtkToggleButton *share_button(GtkHeaderBar *header, const char *label, uintptr_t toggle) {
     GtkWidget *b = gtk_toggle_button_new_with_label(label);
     gtk_widget_set_focus_on_click(b, FALSE);
-    gtk_box_pack_end(bar, b, FALSE, FALSE, 0);
+    gtk_header_bar_pack_end(header, b);
     g_signal_connect(b, "toggled", G_CALLBACK(toggle_share), (gpointer)toggle);
     return GTK_TOGGLE_BUTTON(b);
 }
@@ -725,10 +800,20 @@ static void shutdown_ui(GtkWidget *win, gpointer data) {
     gtk_main_quit();
 }
 
-static void button(GtkBox *box, const char *label, GCallback cb) {
+static void nav_button(GtkBox *box, const char *label, GCallback cb) {
     GtkWidget *b = gtk_button_new_with_label(label);
+    gtk_button_set_relief(GTK_BUTTON(b), GTK_RELIEF_NONE);
+    gtk_widget_set_focus_on_click(b, FALSE);
     gtk_box_pack_start(box, b, FALSE, FALSE, 0);
     g_signal_connect(b, "clicked", cb, NULL);
+}
+
+static GtkWidget *header_button(GtkHeaderBar *header, const char *label, GCallback cb) {
+    GtkWidget *b = gtk_button_new_with_label(label);
+    gtk_widget_set_focus_on_click(b, FALSE);
+    gtk_header_bar_pack_start(header, b);
+    g_signal_connect(b, "clicked", cb, NULL);
+    return b;
 }
 
 void desktop_run(char *url, char *start, uintptr_t toggle, uintptr_t editor, uintptr_t bookmarks_editor) {
@@ -737,15 +822,18 @@ void desktop_run(char *url, char *start, uintptr_t toggle, uintptr_t editor, uin
     gtk_window_set_default_size(GTK_WINDOW(win), 1440, 900);
     g_signal_connect(win, "destroy", G_CALLBACK(shutdown_ui), (gpointer)toggle);
     g_signal_connect(win, "key-press-event", G_CALLBACK(key), NULL);
+
+    GtkHeaderBar *header = GTK_HEADER_BAR(gtk_header_bar_new());
+    gtk_header_bar_set_show_close_button(header, TRUE);
+    gtk_header_bar_set_title(header, "Diablet");
+    gtk_window_set_titlebar(GTK_WINDOW(win), GTK_WIDGET(header));
+    browser_btn = header_button(header, "Browser", G_CALLBACK(toggle_panel));
+    term_btn = header_button(header, "Terminal", G_CALLBACK(toggle_terminal));
+    share_term = share_button(header, "Share term: OFF", toggle);
+    share_tab = share_button(header, "Share tab: OFF", toggle);
+
     GtkBox *root = GTK_BOX(gtk_box_new(GTK_ORIENTATION_VERTICAL, 0));
     gtk_container_add(GTK_CONTAINER(win), GTK_WIDGET(root));
-    GtkBox *bar = GTK_BOX(gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6));
-    gtk_container_set_border_width(GTK_CONTAINER(bar), 4);
-    gtk_box_pack_start(root, GTK_WIDGET(bar), FALSE, FALSE, 0);
-    button(bar, "Browser", G_CALLBACK(toggle_panel));
-    button(bar, "Terminal", G_CALLBACK(toggle_terminal));
-    share_term = share_button(bar, "Share term: OFF", toggle);
-    share_tab = share_button(bar, "Share tab: OFF", toggle);
 
     vertical = GTK_PANED(gtk_paned_new(GTK_ORIENTATION_VERTICAL));
     gtk_box_pack_start(root, GTK_WIDGET(vertical), TRUE, TRUE, 0);
@@ -757,7 +845,7 @@ void desktop_run(char *url, char *start, uintptr_t toggle, uintptr_t editor, uin
     GtkWidget *left = webkit_web_view_new_with_context(chat);
     chat_view = WEBKIT_WEB_VIEW(left);
     webkit_settings_set_enable_fullscreen(webkit_web_view_get_settings(WEBKIT_WEB_VIEW(left)), FALSE);
-    set_bg(WEBKIT_WEB_VIEW(left), "#0d0d0c");
+    set_bg(WEBKIT_WEB_VIEW(left), "#191817");
     gtk_paned_pack1(paned, left, TRUE, TRUE);
     g_signal_connect(left, "create", G_CALLBACK(chat_link), NULL);
     webkit_web_view_load_uri(WEBKIT_WEB_VIEW(left), url);
@@ -766,11 +854,11 @@ void desktop_run(char *url, char *start, uintptr_t toggle, uintptr_t editor, uin
     gtk_paned_pack2(paned, panel, TRUE, TRUE);
     gtk_paned_set_position(paned, split);
     GtkBox *nav = GTK_BOX(gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 3));
-    gtk_container_set_border_width(GTK_CONTAINER(nav), 4);
+    set_class(GTK_WIDGET(nav), "diablet-nav", TRUE);
     gtk_box_pack_start(GTK_BOX(panel), GTK_WIDGET(nav), FALSE, FALSE, 0);
-    button(nav, "←", G_CALLBACK(back));
-    button(nav, "→", G_CALLBACK(forward));
-    button(nav, "↻", G_CALLBACK(reload));
+    nav_button(nav, "←", G_CALLBACK(back));
+    nav_button(nav, "→", G_CALLBACK(forward));
+    nav_button(nav, "↻", G_CALLBACK(reload));
     address = GTK_ENTRY(gtk_entry_new());
     gtk_entry_set_placeholder_text(address, "https://");
     gtk_box_pack_start(nav, GTK_WIDGET(address), TRUE, TRUE, 0);
@@ -805,12 +893,13 @@ void desktop_run(char *url, char *start, uintptr_t toggle, uintptr_t editor, uin
     gtk_menu_button_set_popover(GTK_MENU_BUTTON(menu), bookmark_popover);
     gtk_box_pack_start(nav, menu, FALSE, FALSE, 0);
     show_bookmark_rows();
-    button(nav, "+", G_CALLBACK(new_tab));
+    nav_button(nav, "+", G_CALLBACK(new_tab));
     tabs = GTK_NOTEBOOK(gtk_notebook_new());
     gtk_notebook_set_scrollable(tabs, TRUE);
     gtk_box_pack_start(GTK_BOX(panel), GTK_WIDGET(tabs), TRUE, TRUE, 0);
     g_signal_connect_after(tabs, "switch-page", G_CALLBACK(switch_tab), NULL);
     open_tab(start);
+    set_class(browser_btn, "panel-on", TRUE);
     gtk_widget_show_all(win);
     gtk_main();
     g_clear_pointer(&presets, g_ptr_array_unref);
