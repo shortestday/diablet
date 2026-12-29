@@ -318,6 +318,7 @@ static void show_bookmark_rows(void) {
         if (GTK_IS_LABEL(name)) {
             gtk_label_set_xalign(GTK_LABEL(name), 0);
             gtk_label_set_ellipsize(GTK_LABEL(name), PANGO_ELLIPSIZE_END);
+            gtk_label_set_width_chars(GTK_LABEL(name), 22);
             gtk_label_set_max_width_chars(GTK_LABEL(name), 32);
         }
         g_signal_connect(open, "clicked", G_CALLBACK(open_bookmark), GUINT_TO_POINTER(i));
@@ -787,7 +788,8 @@ void desktop_run(char *url, char *start, uintptr_t toggle, uintptr_t editor, uin
     gtk_container_set_border_width(GTK_CONTAINER(bookmark_list), 6);
     GtkWidget *scroll = gtk_scrolled_window_new(NULL, NULL);
     gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(scroll), GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC);
-    gtk_scrolled_window_set_min_content_width(GTK_SCROLLED_WINDOW(scroll), 240);
+    gtk_scrolled_window_set_min_content_width(GTK_SCROLLED_WINDOW(scroll), 260);
+    gtk_widget_set_size_request(scroll, 260, -1);
     gtk_scrolled_window_set_min_content_height(GTK_SCROLLED_WINDOW(scroll), 48);
     gtk_scrolled_window_set_max_content_height(GTK_SCROLLED_WINDOW(scroll), 360);
     gtk_scrolled_window_set_propagate_natural_height(GTK_SCROLLED_WINDOW(scroll), TRUE);
