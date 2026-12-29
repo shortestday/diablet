@@ -55,7 +55,16 @@ func TestDesktopUnixIsolation(t *testing.T) {
 		return (&net.Dialer{}).DialContext(ctx, "unix", s.cfg.ScoutSockPath)
 	}}}
 	defer client.CloseIdleConnections()
-	for path, code := range map[string]int{"/desktop-tab": 503, "/desktop-tab?want=click": 400, "/api/config": 404, "/api/desktop/events": 404, "/api/desktop/reply": 404, "/api/desktop/status": 404} {
+	for path, code := range map[string]int{
+		"/desktop-tab":               503,
+		"/desktop-tab?want=terminal": 503,
+		"/desktop-tab?want=click":    400,
+		"/desktop-tab?want=stdin":    400,
+		"/api/config":                404,
+		"/api/desktop/events":        404,
+		"/api/desktop/reply":         404,
+		"/api/desktop/status":        404,
+	} {
 		res, err := client.Get("http://unix" + path)
 		if err != nil {
 			t.Fatal(err)
@@ -177,4 +186,40 @@ func TestDesktopLimits(t *testing.T) {
 	postDesktop(t, s, []byte(`{"screenshot_b64":"YWJj"}`), 400)
 	body, _ := json.Marshal(desktop.Reply{Screenshot: make([]byte, desktop.MaxPNG+1)})
 	postDesktop(t, s, body, 413)
+}
+
+func TestDesktopTerminal(t *testing.T) {
+	s := desktopServer()
+	server := httptest.NewServer(s.routes())
+	t.Cleanup(server.Close)
+	stream := connectDesktop(t, server)
+	id, result := readDesktop(t, context.Background(), s, stream, "terminal")
+	tail := strings.Repeat("a", desktop.MaxText-4) + "終"
+	body, _ := json.Marshal(desktop.Reply{ID: id, Title: "Local", Text: "discardñ" + tail})
+	postDesktop(t, s, body, 204)
+	w := <-result
+	var got desktop.Reply
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &got) != nil || got.ID != "" || got.Title != "Local" || got.Text != tail {
+		t.Fatal("wrong terminal or invalid UTF-8 tail")
+	}
+
+	// The stream remains connected while just one kind of sharing is ON.
+	for _, tc := range []struct {
+		want, message string
+		status        int
+	}{
+		{"text", "tab sharing is OFF", 503},
+		{"screenshot", "tab sharing is OFF", 503},
+		{"terminal", "terminal sharing is OFF", 503},
+		{"terminal", "no active terminal tab", 503},
+		{"terminal", "private error", 502},
+	} {
+		id, result := readDesktop(t, context.Background(), s, stream, tc.want)
+		body, _ := json.Marshal(desktop.Reply{ID: id, Error: tc.message, Text: "private"})
+		postDesktop(t, s, body, 204)
+		w := <-result
+		if w.Code != tc.status || strings.Contains(w.Body.String(), "private") || (tc.status == 503 && strings.TrimSpace(w.Body.String()) != tc.message) {
+			t.Fatalf("%s: %d %q", tc.want, w.Code, w.Body)
+		}
+	}
 }

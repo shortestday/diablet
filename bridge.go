@@ -13,7 +13,7 @@ import (
 	"diablet/internal/desktop"
 )
 
-const desktopUnavailable = "desktop browser not connected or sharing is OFF"
+const desktopUnavailable = "desktop not connected or sharing is OFF"
 
 // A connection owns its pending reads. Never migrate requests to another desktop.
 type desktopBridge struct {
@@ -111,7 +111,6 @@ func (b *desktopBridge) reply(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	reply.Text = trimUTF8Head(reply.Text, desktop.MaxText)
 	b.mu.Lock()
 	var ch chan desktop.Reply
 	if c := b.active; c != nil {
@@ -139,8 +138,8 @@ func (b *desktopBridge) tab(w http.ResponseWriter, r *http.Request) {
 	if want == "" {
 		want = "text"
 	}
-	if want != "text" && want != "screenshot" {
-		http.Error(w, "want must be text or screenshot", 400)
+	if !desktop.ValidWant(want) {
+		http.Error(w, "want must be text, screenshot or terminal", 400)
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
@@ -179,10 +178,16 @@ func (b *desktopBridge) tab(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, desktopUnavailable, 503)
 			return
 		case reply := <-ch:
+			switch reply.Error {
+			case desktop.TabOff, desktop.TerminalOff, desktop.NoTerminal:
+				http.Error(w, reply.Error, http.StatusServiceUnavailable)
+				return
+			}
 			if reply.Error != "" || (want == "screenshot") != (reply.Screenshot != nil) {
 				http.Error(w, "desktop could not read active tab", 502)
 				return
 			}
+			reply.Text = desktop.LimitText(want, reply.Text)
 			writeJSON(w, 200, reply)
 			return
 		}

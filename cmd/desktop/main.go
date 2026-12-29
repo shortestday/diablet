@@ -1,7 +1,6 @@
 package main
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -12,10 +11,16 @@ import (
 	"strings"
 )
 
+type terminalPreset struct {
+	Name string   `json:"name"`
+	Cmd  []string `json:"cmd"`
+}
+
 type config struct {
-	ServerURL string `json:"server_url"`
-	Token     string `json:"token"`
-	StartURL  string `json:"start_url,omitempty"`
+	ServerURL string           `json:"server_url"`
+	Token     string           `json:"token"`
+	StartURL  string           `json:"start_url,omitempty"`
+	Terminals []terminalPreset `json:"terminals,omitempty"`
 }
 
 func loadConfig(path string) (config, error) {
@@ -74,12 +79,25 @@ func (cfg *config) validate() error {
 	if cfg.StartURL == "" {
 		cfg.StartURL = "about:blank"
 	}
+	if len(cfg.Terminals) == 0 {
+		cfg.Terminals = []terminalPreset{{Name: "Local", Cmd: []string{}}}
+	}
+	for _, preset := range cfg.Terminals {
+		if strings.TrimSpace(preset.Name) == "" || strings.ContainsRune(preset.Name, 0) || (len(preset.Cmd) > 0 && preset.Cmd[0] == "") {
+			return errors.New("invalid terminal preset name or executable")
+		}
+		for _, arg := range preset.Cmd {
+			if strings.ContainsRune(arg, 0) {
+				return errors.New("invalid terminal argument")
+			}
+		}
+	}
 	return nil
 }
 
 func start() error {
 	// Do not put secret defaults in flag.Usage or pass the environment token
-	// down to WebKit helper processes. The chat uses its own normal login cookie.
+	// down to WebKit helpers or VTE children. The chat uses its own normal login cookie.
 	var server, token, startURL string
 	flag.StringVar(&server, "url", "", "Diablet server origin")
 	flag.StringVar(&token, "token", "", "Diablet token (prefer config.json)")
@@ -91,7 +109,9 @@ func start() error {
 	if token == "" {
 		token = os.Getenv("DIABLET_AUTH_TOKEN")
 	}
-	os.Unsetenv("DIABLET_AUTH_TOKEN")
+	if err := os.Unsetenv("DIABLET_AUTH_TOKEN"); err != nil {
+		return err
+	}
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return err
@@ -130,21 +150,9 @@ func start() error {
 			return err
 		}
 	}
-	// Only the UI thread owns cancel. Each ON gets a distinct lifetime.
-	var cancel context.CancelFunc
-	toggle := func(on bool) {
-		if cancel != nil {
-			cancel()
-			cancel = nil
-		}
-		if on {
-			var ctx context.Context
-			ctx, cancel = context.WithCancel(context.Background())
-			go share(ctx, cfg, win)
-		}
-	}
+	toggle := sharingToggle(cfg, win)
 	win.run(cfg, toggle)
-	toggle(false)
+	toggle(false, false)
 	return nil
 }
 

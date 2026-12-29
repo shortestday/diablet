@@ -1,6 +1,7 @@
 //go:build linux && cgo
 
 #include <gtk/gtk.h>
+#include <vte/vte.h>
 #include <webkit2/webkit2.h>
 #include "_cgo_export.h"
 
@@ -9,7 +10,12 @@ static GtkPaned *paned;
 static GtkWidget *panel;
 static GtkNotebook *tabs;
 static GtkEntry *address;
-static GtkToggleButton *share;
+static GtkToggleButton *share_tab, *share_term;
+static GtkPaned *vertical;
+static GtkWidget *term_panel;
+static GtkNotebook *term_tabs;
+static GPtrArray *presets;
+static int term_height = 320;
 static WebKitWebContext *browser;
 static int split = 720;
 
@@ -113,11 +119,8 @@ static GtkWidget *popup(WebKitWebView *source, WebKitNavigationAction *action, g
     return child;
 }
 
-static void attach_tab(WebKitWebView *view, gpointer data) {
-    // Web content must never hide the native sharing indicator.
-    webkit_settings_set_enable_fullscreen(webkit_web_view_get_settings(view), FALSE);
+static GtkWidget *tab_header(GtkWidget *label, GtkWidget *target, GCallback cb) {
     GtkWidget *header = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 4);
-    GtkWidget *label = gtk_label_new("New tab");
     GtkWidget *close = gtk_button_new_with_label("×");
     gtk_button_set_relief(GTK_BUTTON(close), GTK_RELIEF_NONE);
     gtk_label_set_ellipsize(GTK_LABEL(label), PANGO_ELLIPSIZE_END);
@@ -126,7 +129,15 @@ static void attach_tab(WebKitWebView *view, gpointer data) {
     gtk_container_add(GTK_CONTAINER(header), label);
     gtk_container_add(GTK_CONTAINER(header), close);
     gtk_widget_show_all(header);
-    g_signal_connect_object(close, "clicked", G_CALLBACK(close_tab), view, G_CONNECT_SWAPPED);
+    g_signal_connect_object(close, "clicked", cb, target, G_CONNECT_SWAPPED);
+    return header;
+}
+
+static void attach_tab(WebKitWebView *view, gpointer data) {
+    // Web content must never hide the native sharing indicator.
+    webkit_settings_set_enable_fullscreen(webkit_web_view_get_settings(view), FALSE);
+    GtkWidget *label = gtk_label_new("New tab");
+    GtkWidget *header = tab_header(label, GTK_WIDGET(view), G_CALLBACK(close_tab));
     g_signal_connect_object(view, "notify::title", G_CALLBACK(update_title), label, 0);
     g_signal_connect(view, "notify::uri", G_CALLBACK(sync_uri), NULL);
     g_signal_connect(view, "create", G_CALLBACK(popup), NULL);
@@ -176,10 +187,162 @@ static void back(GtkButton *button, gpointer data) { if (active()) webkit_web_vi
 static void forward(GtkButton *button, gpointer data) { if (active()) webkit_web_view_go_forward(active()); }
 static void reload(GtkButton *button, gpointer data) { if (active()) webkit_web_view_reload(active()); }
 
+// Each immutable string vector is [preset name, argv..., NULL]. Only local
+// buttons and Ctrl+J can open a terminal; reads never create or focus one.
+void desktop_preset(char **preset) {
+    if (!presets) presets = g_ptr_array_new_with_free_func((GDestroyNotify)g_strfreev);
+    g_ptr_array_add(presets, g_strdupv(preset));
+}
+
+static VteTerminal *active_terminal(void) {
+    int i = gtk_notebook_get_current_page(term_tabs);
+    if (i < 0) return NULL;
+    GtkWidget *page = gtk_notebook_get_nth_page(term_tabs, i);
+    return VTE_TERMINAL(gtk_bin_get_child(GTK_BIN(page)));
+}
+
+static void hide_terminal(void) {
+    if (!gtk_widget_get_visible(term_panel)) return;
+    term_height = gtk_widget_get_allocated_height(GTK_WIDGET(vertical)) - gtk_paned_get_position(vertical);
+    gtk_widget_hide(term_panel);
+    gtk_widget_grab_focus(gtk_paned_get_child1(paned));
+}
+
+static void close_terminal(VteTerminal *term, gpointer data) {
+    GtkWidget *page = gtk_widget_get_parent(GTK_WIDGET(term));
+    if (!page) return;
+    int i = gtk_notebook_page_num(term_tabs, page);
+    if (i < 0) return;
+    gboolean current = i == gtk_notebook_get_current_page(term_tabs);
+    gtk_widget_destroy(page);
+    VteTerminal *next = active_terminal();
+    if (!next) hide_terminal();
+    else if (current && gtk_widget_get_visible(term_panel)) gtk_widget_grab_focus(GTK_WIDGET(next));
+}
+
+static void child_exited(VteTerminal *term, gint status, gpointer data) {
+    close_terminal(term, NULL);
+}
+
+static void spawned(VteTerminal *term, GPid pid, GError *error, gpointer data) {
+    if (!term || !error) return; // closed during spawn, or success
+    GtkWindow *win = GTK_WINDOW(gtk_widget_get_toplevel(GTK_WIDGET(term)));
+    GtkWidget *dialog = gtk_message_dialog_new(win, GTK_DIALOG_DESTROY_WITH_PARENT,
+        GTK_MESSAGE_ERROR, GTK_BUTTONS_CLOSE, "Could not start terminal: %s", error->message);
+    g_signal_connect(dialog, "response", G_CALLBACK(gtk_widget_destroy), NULL);
+    gtk_widget_show(dialog);
+    close_terminal(term, NULL);
+}
+
+static void open_terminal(GtkButton *button, gpointer data) {
+    char **preset = data;
+    VteTerminal *term = VTE_TERMINAL(vte_terminal_new());
+    GdkRGBA fg, bg;
+    gdk_rgba_parse(&fg, "#e6ebf4");
+    gdk_rgba_parse(&bg, "#0d1117");
+    vte_terminal_set_colors(term, &fg, &bg, NULL, 0);
+    vte_terminal_set_scrollback_lines(term, 10000);
+    g_object_set_data(G_OBJECT(term), "preset-name", preset[0]);
+    GtkWidget *page = gtk_scrolled_window_new(NULL, NULL);
+    gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(page), GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC);
+    gtk_container_add(GTK_CONTAINER(page), GTK_WIDGET(term));
+    GtkWidget *header = tab_header(gtk_label_new(preset[0]), GTK_WIDGET(term), G_CALLBACK(close_terminal));
+    g_signal_connect(term, "child-exited", G_CALLBACK(child_exited), NULL);
+    int i = gtk_notebook_append_page(term_tabs, page, header);
+    gtk_widget_show_all(page);
+    gtk_notebook_set_current_page(term_tabs, i);
+    gtk_widget_grab_focus(GTK_WIDGET(term));
+
+    const char *shell = g_getenv("SHELL");
+    char *local[] = {(char *)(shell && *shell ? shell : "/bin/bash"), NULL};
+    g_auto(GStrv) env = g_environ_unsetenv(g_get_environ(), "DIABLET_AUTH_TOKEN");
+    env = g_environ_unsetenv(env, "TERM"); // let VTE advertise its own terminal type
+    vte_terminal_spawn_async(term, VTE_PTY_DEFAULT, g_get_home_dir(), preset[1] ? preset + 1 : local,
+        env, G_SPAWN_SEARCH_PATH | VTE_SPAWN_NO_PARENT_ENVV, NULL, NULL, NULL, -1, NULL, spawned, NULL);
+}
+
+static void toggle_terminal(GtkButton *button, gpointer data) {
+    if (gtk_widget_get_visible(term_panel)) {
+        hide_terminal();
+        return;
+    }
+    gtk_widget_show(term_panel);
+    int height = gtk_widget_get_allocated_height(GTK_WIDGET(vertical));
+    gtk_paned_set_position(vertical, MAX(0, height - term_height));
+    VteTerminal *term = active_terminal();
+    if (term) gtk_widget_grab_focus(GTK_WIDGET(term));
+    else open_terminal(NULL, g_ptr_array_index(presets, 0));
+}
+
+static void terminal_panel(void) {
+    term_panel = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+    gtk_paned_pack2(vertical, term_panel, FALSE, FALSE);
+    GtkBox *bar = GTK_BOX(gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 3));
+    gtk_box_pack_start(GTK_BOX(term_panel), GTK_WIDGET(bar), FALSE, FALSE, 0);
+    for (guint i = 0; i < presets->len; i++) {
+        char **preset = g_ptr_array_index(presets, i);
+        g_autofree char *name = g_strconcat("+ ", preset[0], NULL);
+        GtkWidget *b = gtk_button_new_with_label(name);
+        gtk_button_set_relief(GTK_BUTTON(b), GTK_RELIEF_NONE);
+        gtk_box_pack_start(bar, b, FALSE, FALSE, 0);
+        g_signal_connect(b, "clicked", G_CALLBACK(open_terminal), preset);
+    }
+    term_tabs = GTK_NOTEBOOK(gtk_notebook_new());
+    gtk_notebook_set_scrollable(term_tabs, TRUE);
+    gtk_box_pack_start(GTK_BOX(term_panel), GTK_WIDGET(term_tabs), TRUE, TRUE, 0);
+    gtk_widget_show_all(GTK_WIDGET(bar));
+    gtk_widget_show(GTK_WIDGET(term_tabs));
+    gtk_widget_set_no_show_all(term_panel, TRUE);
+}
+
+// Called synchronously by desktopIdle on the GTK thread. The title is
+// borrowed until control returns to GTK; the caller owns the plain text.
+int desktop_terminal(char **title, char **text) {
+    if (!gtk_toggle_button_get_active(share_term)) return FALSE;
+    VteTerminal *term = active_terminal();
+    if (!term) return TRUE;
+    const char *name = vte_terminal_get_termprop_string(term, VTE_TERMPROP_XTERM_TITLE, NULL);
+    *title = (char *)(name && *name ? name : g_object_get_data(G_OBJECT(term), "preset-name"));
+    glong row;
+    vte_terminal_get_cursor_position(term, NULL, &row);
+    glong first = MAX(0, row - vte_terminal_get_row_count(term) - 500);
+    *text = vte_terminal_get_text_range_format(term, VTE_FORMAT_TEXT, first, 0,
+        row, vte_terminal_get_column_count(term), NULL);
+    if (*text) g_strchomp(*text);
+    return TRUE;
+}
+
+static gboolean terminal_key(VteTerminal *term, GdkEventKey *event) {
+    // Shift+0 and Shift++ produce different symbols across keyboard layouts.
+    guint k = gdk_keyval_to_lower(event->keyval), base;
+    GdkKeymap *map = gdk_keymap_get_for_display(gtk_widget_get_display(GTK_WIDGET(term)));
+    if (gdk_keymap_translate_keyboard_state(map, event->hardware_keycode,
+            event->state & ~GDK_SHIFT_MASK, event->group, &base, NULL, NULL, NULL) &&
+            (base == GDK_KEY_0 || base == GDK_KEY_plus || base == GDK_KEY_minus)) k = base;
+    double zoom = vte_terminal_get_font_scale(term);
+    switch (k) {
+    case GDK_KEY_c: vte_terminal_copy_clipboard_format(term, VTE_FORMAT_TEXT); return TRUE;
+    case GDK_KEY_v: vte_terminal_paste_clipboard(term); return TRUE;
+    case GDK_KEY_w: close_terminal(term, NULL); return TRUE;
+    case GDK_KEY_equal: case GDK_KEY_plus: case GDK_KEY_KP_Add: zoom += 0.1; break;
+    case GDK_KEY_underscore: case GDK_KEY_minus: case GDK_KEY_KP_Subtract: zoom -= 0.1; break;
+    case GDK_KEY_parenright: case GDK_KEY_0: case GDK_KEY_KP_0: zoom = 1; break;
+    default: return FALSE;
+    }
+    vte_terminal_set_font_scale(term, CLAMP(zoom, 0.3, 5.0));
+    return TRUE;
+}
+
 static gboolean key(GtkWidget *win, GdkEventKey *event, gpointer data) {
     if (!(event->state & GDK_CONTROL_MASK)) return FALSE;
     guint k = gdk_keyval_to_lower(event->keyval);
-    if (k == GDK_KEY_b) { toggle_panel(NULL, NULL); return TRUE; }
+    GdkModifierType mods = event->state & gtk_accelerator_get_default_mod_mask();
+    if (mods == GDK_CONTROL_MASK && k == GDK_KEY_b) { toggle_panel(NULL, NULL); return TRUE; }
+    if (mods == GDK_CONTROL_MASK && k == GDK_KEY_j) { toggle_terminal(NULL, NULL); return TRUE; }
+    GtkWidget *focus = gtk_window_get_focus(GTK_WINDOW(win));
+    if (VTE_IS_TERMINAL(focus)) {
+        return mods == (GDK_CONTROL_MASK | GDK_SHIFT_MASK) && terminal_key(VTE_TERMINAL(focus), event);
+    }
     if (k == GDK_KEY_t) { new_tab(NULL, NULL); return TRUE; }
     WebKitWebView *view = active();
     if (!view || !gtk_widget_get_visible(panel)) return FALSE;
@@ -197,15 +360,24 @@ static gboolean key(GtkWidget *win, GdkEventKey *event, gpointer data) {
 
 static void toggle_share(GtkToggleButton *button, gpointer handle) {
     gboolean on = gtk_toggle_button_get_active(button);
-    gtk_button_set_label(GTK_BUTTON(button), on ? "Share tab: ON" : "Share tab: OFF");
+    if (button == share_tab) gtk_button_set_label(GTK_BUTTON(button), on ? "Share tab: ON" : "Share tab: OFF");
+    else gtk_button_set_label(GTK_BUTTON(button), on ? "Share term: ON" : "Share term: OFF");
     GtkStyleContext *style = gtk_widget_get_style_context(GTK_WIDGET(button));
     if (on) gtk_style_context_add_class(style, GTK_STYLE_CLASS_DESTRUCTIVE_ACTION);
     else gtk_style_context_remove_class(style, GTK_STYLE_CLASS_DESTRUCTIVE_ACTION);
-    desktopToggle((uintptr_t)handle, on);
+    desktopToggle((uintptr_t)handle, gtk_toggle_button_get_active(share_tab), gtk_toggle_button_get_active(share_term));
+}
+
+static GtkToggleButton *share_button(GtkBox *bar, const char *label, uintptr_t toggle) {
+    GtkWidget *b = gtk_toggle_button_new_with_label(label);
+    gtk_widget_set_focus_on_click(b, FALSE);
+    gtk_box_pack_end(bar, b, FALSE, FALSE, 0);
+    g_signal_connect(b, "toggled", G_CALLBACK(toggle_share), (gpointer)toggle);
+    return GTK_TOGGLE_BUTTON(b);
 }
 
 static void shutdown_ui(GtkWidget *win, gpointer data) {
-    desktopToggle((uintptr_t)data, FALSE);
+    desktopToggle((uintptr_t)data, FALSE, FALSE);
     gtk_main_quit();
 }
 
@@ -227,12 +399,15 @@ void desktop_run(char *url, char *start, uintptr_t toggle) {
     gtk_container_set_border_width(GTK_CONTAINER(bar), 4);
     gtk_box_pack_start(root, GTK_WIDGET(bar), FALSE, FALSE, 0);
     button(bar, "Browser", G_CALLBACK(toggle_panel));
-    share = GTK_TOGGLE_BUTTON(gtk_toggle_button_new_with_label("Share tab: OFF"));
-    gtk_box_pack_end(bar, GTK_WIDGET(share), FALSE, FALSE, 0);
-    g_signal_connect(share, "toggled", G_CALLBACK(toggle_share), (gpointer)toggle);
+    button(bar, "Terminal", G_CALLBACK(toggle_terminal));
+    share_term = share_button(bar, "Share term: OFF", toggle);
+    share_tab = share_button(bar, "Share tab: OFF", toggle);
 
+    vertical = GTK_PANED(gtk_paned_new(GTK_ORIENTATION_VERTICAL));
+    gtk_box_pack_start(root, GTK_WIDGET(vertical), TRUE, TRUE, 0);
     paned = GTK_PANED(gtk_paned_new(GTK_ORIENTATION_HORIZONTAL));
-    gtk_box_pack_start(root, GTK_WIDGET(paned), TRUE, TRUE, 0);
+    gtk_paned_pack1(vertical, GTK_WIDGET(paned), TRUE, TRUE);
+    terminal_panel();
     WebKitWebContext *chat = profile("chat");
     browser = profile("browser");
     GtkWidget *left = webkit_web_view_new_with_context(chat);
@@ -262,6 +437,7 @@ void desktop_run(char *url, char *start, uintptr_t toggle) {
     open_tab(start);
     gtk_widget_show_all(win);
     gtk_main();
+    g_clear_pointer(&presets, g_ptr_array_unref);
     g_object_unref(chat);
     g_object_unref(browser);
 }
@@ -273,7 +449,10 @@ static gboolean idle(gpointer job) {
 
 // Only entry from a background goroutine. No GTK/WebKit access here.
 void desktop_queue(uintptr_t job) { g_idle_add(idle, (gpointer)job); }
-void desktop_off(void) { gtk_toggle_button_set_active(share, FALSE); }
+void desktop_off(void) {
+    gtk_toggle_button_set_active(share_tab, FALSE);
+    gtk_toggle_button_set_active(share_term, FALSE);
+}
 
 static void text_ready(GObject *source, GAsyncResult *result, gpointer job) {
     JSCValue *value = webkit_web_view_evaluate_javascript_finish(WEBKIT_WEB_VIEW(source), result, NULL);
@@ -310,9 +489,10 @@ void *desktop_png(void *surface, int *length) {
     return g_byte_array_free(png, FALSE);
 }
 
-void desktop_read(uintptr_t job, int screenshot) {
+int desktop_read(uintptr_t job, int screenshot) {
+    if (!gtk_toggle_button_get_active(share_tab)) return FALSE;
     WebKitWebView *view = active();
-    if (!view || !gtk_toggle_button_get_active(share)) {
+    if (!view) {
         desktopText(job, NULL);
     } else if (screenshot) {
         webkit_web_view_get_snapshot(view, WEBKIT_SNAPSHOT_REGION_VISIBLE, WEBKIT_SNAPSHOT_OPTIONS_NONE,
@@ -323,4 +503,5 @@ void desktop_read(uintptr_t job, int screenshot) {
         webkit_web_view_evaluate_javascript(view, script, -1, "diablet-read", NULL,
             NULL, text_ready, (gpointer)job);
     }
+    return TRUE;
 }

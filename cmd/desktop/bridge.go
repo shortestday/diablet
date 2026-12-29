@@ -7,11 +7,73 @@ import (
 	"encoding/json"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
-	"unicode/utf8"
 
 	"diablet/internal/desktop"
 )
+
+// Only the UI thread starts/stops a session. Changing one permission while
+// the other is ON must neither replace the stream nor revive an old read.
+func sharingToggle(cfg config, win window) func(tab, term bool) {
+	var session *sharingSession
+	var cancel context.CancelFunc
+	return func(tab, term bool) {
+		if !tab && !term {
+			if session != nil {
+				cancel()
+				session = nil
+			}
+			return
+		}
+		if session == nil {
+			var ctx context.Context
+			ctx, cancel = context.WithCancel(context.Background())
+			session = &sharingSession{win: win, tab: tab, term: term}
+			go session.share(ctx, cfg)
+			return
+		}
+		session.mu.Lock()
+		defer session.mu.Unlock()
+		session.tab, session.term = tab, term
+		if session.revoke != nil && !session.allowed(session.reading) {
+			session.revoke()
+		}
+	}
+}
+
+// The SSE loop handles one read at a time. Keep its context revocable
+// through encoding and upload, not just while waiting for the UI thread.
+type sharingSession struct {
+	win       window
+	mu        sync.Mutex
+	tab, term bool
+	reading   string
+	revoke    context.CancelFunc
+}
+
+// Called with mu held.
+func (s *sharingSession) allowed(want string) bool {
+	switch want {
+	case "terminal":
+		return s.term
+	case "text", "screenshot":
+		return s.tab
+	default:
+		return false
+	}
+}
+
+func (s *sharingSession) beginRead(parent context.Context, want string) context.Context {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.allowed(want) {
+		return nil
+	}
+	ctx, cancel := context.WithCancel(parent)
+	s.reading, s.revoke = want, cancel
+	return ctx
+}
 
 // No cookie jar, no redirects and no request/error logging: only these two
 // fixed endpoints receive the bearer. Each sharing session owns its sockets.
@@ -24,14 +86,14 @@ func bridgeClient() *http.Client {
 	}
 }
 
-func share(ctx context.Context, cfg config, win window) {
+func (s *sharingSession) share(ctx context.Context, cfg config) {
 	client := bridgeClient()
 	defer client.CloseIdleConnections()
 	delay := time.Second
 	for ctx.Err() == nil {
 		started := time.Now()
-		if stream(ctx, client, cfg, win) {
-			win.stopSharing(ctx)
+		if s.stream(ctx, client, cfg) {
+			s.win.stopSharing(ctx)
 			return
 		}
 		if time.Since(started) > time.Minute {
@@ -46,7 +108,7 @@ func share(ctx context.Context, cfg config, win window) {
 	}
 }
 
-func stream(parent context.Context, client *http.Client, cfg config, win window) (replaced bool) {
+func (s *sharingSession) stream(parent context.Context, client *http.Client, cfg config) (replaced bool) {
 	ctx, cancel := context.WithCancel(parent)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, "GET", cfg.ServerURL+"/api/desktop/events", nil)
@@ -81,8 +143,8 @@ func stream(parent context.Context, client *http.Client, cfg config, win window)
 				return true
 			}
 			var read desktop.Read
-			if event == "read" && json.Unmarshal([]byte(data), &read) == nil && read.ID != "" && (read.Want == "text" || read.Want == "screenshot") {
-				respond(ctx, client, cfg, win, read)
+			if event == "read" && json.Unmarshal([]byte(data), &read) == nil && read.ID != "" && desktop.ValidWant(read.Want) {
+				s.respond(ctx, client, cfg, read)
 			}
 			event, data = "", ""
 		}
@@ -90,26 +152,32 @@ func stream(parent context.Context, client *http.Client, cfg config, win window)
 	return false
 }
 
-func respond(parent context.Context, client *http.Client, cfg config, win window, read desktop.Read) {
+func (s *sharingSession) respond(parent context.Context, client *http.Client, cfg config, read desktop.Read) {
 	ctx, cancel := context.WithTimeout(parent, 9*time.Second)
 	defer cancel()
-	reply := win.read(ctx, read.Want)
-	if ctx.Err() != nil {
-		return
+	var reply desktop.Reply
+	access := s.beginRead(ctx, read.Want)
+	if access != nil {
+		reply = s.win.read(access, read.Want)
+		if ctx.Err() != nil {
+			return
+		}
+	}
+	if access == nil || access.Err() != nil {
+		msg := desktop.TabOff
+		if read.Want == "terminal" {
+			msg = desktop.TerminalOff
+		}
+		reply = desktop.Reply{Error: msg}
+		access = ctx // only the refusal may outlive the permission
 	}
 	reply.ID = read.ID
-	if len(reply.Text) > desktop.MaxText {
-		n := desktop.MaxText
-		for !utf8.RuneStart(reply.Text[n]) {
-			n--
-		}
-		reply.Text = reply.Text[:n]
-	}
+	reply.Text = desktop.LimitText(read.Want, reply.Text)
 	payload, _ := json.Marshal(reply)
 	if len(payload) > desktop.MaxBody || len(reply.Screenshot) > desktop.MaxPNG {
 		payload, _ = json.Marshal(desktop.Reply{ID: read.ID, Error: "tab exceeds size limit"})
 	}
-	req, err := http.NewRequestWithContext(ctx, "POST", cfg.ServerURL+"/api/desktop/reply", bytes.NewReader(payload))
+	req, err := http.NewRequestWithContext(access, "POST", cfg.ServerURL+"/api/desktop/reply", bytes.NewReader(payload))
 	if err != nil {
 		return
 	}

@@ -3,15 +3,17 @@
 package main
 
 /*
-#cgo pkg-config: gtk+-3.0 webkit2gtk-4.1
+#cgo pkg-config: gtk+-3.0 webkit2gtk-4.1 vte-2.91
 #include <stdint.h>
 #include <stdlib.h>
 #include <glib.h>
 int desktop_init(void);
 int desktop_configure(char **url, char **token);
+void desktop_preset(char **preset);
 void desktop_run(char *url, char *start, uintptr_t toggle);
 void desktop_queue(uintptr_t job);
-void desktop_read(uintptr_t job, int screenshot);
+int desktop_read(uintptr_t job, int screenshot);
+int desktop_terminal(char **title, char **text);
 void desktop_off(void);
 void *desktop_png(void *surface, int *length);
 */
@@ -53,7 +55,23 @@ func (gtkWindow) configure(cfg *config) bool {
 	return true
 }
 
-func (gtkWindow) run(cfg config, toggle func(bool)) {
+// GTK copies the name and literal argv before returning. No preset or
+// command arguments are accepted from the bridge.
+func addPreset(p terminalPreset) {
+	args := make([]*C.char, 0, len(p.Cmd)+2)
+	for _, value := range append([]string{p.Name}, p.Cmd...) {
+		str := C.CString(value)
+		defer C.free(unsafe.Pointer(str))
+		args = append(args, str)
+	}
+	args = append(args, nil)
+	C.desktop_preset(&args[0])
+}
+
+func (gtkWindow) run(cfg config, toggle func(bool, bool)) {
+	for _, p := range cfg.Terminals {
+		addPreset(p)
+	}
 	url, start := C.CString(cfg.ServerURL), C.CString(cfg.StartURL)
 	defer C.free(unsafe.Pointer(url))
 	defer C.free(unsafe.Pointer(start))
@@ -63,7 +81,9 @@ func (gtkWindow) run(cfg config, toggle func(bool)) {
 }
 
 //export desktopToggle
-func desktopToggle(id C.uintptr_t, on C.int) { cgo.Handle(id).Value().(func(bool))(on != 0) }
+func desktopToggle(id C.uintptr_t, tab, term C.int) {
+	cgo.Handle(id).Value().(func(bool, bool))(tab != 0, term != 0)
+}
 
 // Only integer handles cross the asynchronous boundary. The last callback
 // owns the handle even if the network goroutine has already timed out.
@@ -98,10 +118,29 @@ func desktopIdle(id C.uintptr_t) {
 	case j.result == nil:
 		h.Delete()
 		C.desktop_off()
-	case j.want == "screenshot":
-		C.desktop_read(id, 1)
+	case j.want == "terminal":
+		h.Delete()
+		var title, text *C.char
+		if C.desktop_terminal(&title, &text) == 0 {
+			j.result <- desktop.Reply{Error: desktop.TerminalOff}
+		} else if title == nil {
+			j.result <- desktop.Reply{Error: desktop.NoTerminal}
+		} else {
+			defer C.g_free(C.gpointer(text))
+			j.result <- desktop.Reply{Title: C.GoString(title), Text: C.GoString(text)}
+		}
+	case j.want == "text" || j.want == "screenshot":
+		var screenshot C.int
+		if j.want == "screenshot" {
+			screenshot = 1
+		}
+		if C.desktop_read(id, screenshot) == 0 {
+			h.Delete()
+			j.result <- desktop.Reply{Error: desktop.TabOff}
+		}
 	default:
-		C.desktop_read(id, 0)
+		h.Delete()
+		j.result <- desktop.Reply{Error: "invalid desktop read"}
 	}
 }
 

@@ -9,7 +9,7 @@ Workspace layout (`$WORKSPACE`):
 
 You have a headless Chromium browser, controllable via CDP at `http://127.0.0.1:9222`, where you can open any website or local mini-app you launch in the background (`setsid ... </dev/null >/tmp/app.log 2>&1 &`).
 
-If the user has enabled sharing in the desktop client, `desktop-tab` reads the active browser tab (`--json` or `--screenshot /tmp/tab.png`).
+If the user has enabled sharing in the desktop client, `desktop-tab` reads the active browser tab (`--json` or `--screenshot /tmp/tab.png`) and `desktop-term` reads the active terminal (`--json`).
 
 Whenever you want to visually inspect a webpage in Chromium, a chart, or any image file (PNG, JPEG, WebP, or GIF), print a `DIABLET_IMAGE:/path/to/image.png` line to `stdout` from `bash` (max 4 images per command and 5 MB per file).
 Each capture is saved in `$WORKSPACE/.diablet/media/`, shown as a thumbnail in the chat, and injected visually if the active model supports vision.

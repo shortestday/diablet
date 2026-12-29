@@ -3,7 +3,7 @@
 Desde la raíz del repo, en Debian 13 con Go y un compilador C:
 
 ```sh
-sudo apt install libgtk-3-dev libwebkit2gtk-4.1-dev pkg-config
+sudo apt install libgtk-3-dev libwebkit2gtk-4.1-dev libvte-2.91-dev pkg-config
 go build -o diablet-desktop ./cmd/desktop
 ./diablet-desktop
 ```
@@ -16,11 +16,60 @@ en equipos compartidos: los argumentos pueden verse en la lista de procesos.
 El chat se desbloquea en su propia página; el puente no inyecta el token.
 Los perfiles `chat/` y `browser/` están separados en `~/.local/share/diablet-desktop/`.
 
-**Share tab** empieza en **OFF**. En **ON**, los procesos con acceso al socket
-de Scout pueden pedir URL, título, texto o una captura visible de la pestaña
-activa del navegador, incluso con el panel oculto. No compartas páginas con
-información sensible. Ocultar el panel no desactiva la compartición.
+## Terminales locales
 
-- `Ctrl+B`: mostrar/ocultar navegador. Arrastra el separador para ajustar el ancho.
-- `Ctrl+T` / `Ctrl+W`: nueva pestaña / cerrar la actual.
-- `Ctrl++` / `Ctrl+-` / `Ctrl+0`: ampliar / reducir / restablecer zoom.
+El panel empieza plegado. **Terminal** o `Ctrl+J` lo muestra u oculta sin
+interrumpir los procesos. Si no quedan pestañas, al abrirlo se inicia el primer
+preset. Cada botón `+ nombre` abre otra pestaña. `×` cierra la pestaña; al
+terminar el proceso se cierra sola. Al cerrar la última se pliega el panel.
+Arrastra los separadores para ajustar la altura de la terminal y el ancho del
+navegador.
+
+Puedes editar `terminals` en `config.json` y reiniciar el cliente. Ejemplo:
+
+```json
+{
+  "server_url": "https://diablet.example.org",
+  "token": "REEMPLAZAR",
+  "start_url": "about:blank",
+  "terminals": [
+    {"name": "Local", "cmd": []},
+    {"name": "Python", "cmd": ["/usr/bin/python3", "-i"]}
+  ]
+}
+```
+
+Sin `terminals` o con una lista vacía se usa solo `Local`. Un `cmd` vacío
+abre `$SHELL` o, en su defecto, `/bin/bash`. En otro caso, cada elemento de
+`cmd` es un argumento literal, sin shell intermedia. Los procesos se inician
+en `$HOME` **en tu PC**, con tus permisos, no dentro del contenedor. Utiliza
+solo presets de confianza. Ni WebKit ni VTE heredan `DIABLET_AUTH_TOKEN`.
+
+## Atajos
+
+- `Ctrl+B` / `Ctrl+J`: mostrar u ocultar el navegador / la terminal.
+- Fuera de VTE: `Ctrl+T` / `Ctrl+W` abre / cierra una pestaña del navegador;
+  `Ctrl++`, `Ctrl+-` y `Ctrl+0` ajustan o restablecen su zoom.
+- En VTE: `Ctrl+Shift+C` copia texto, `Ctrl+Shift+V` pega y `Ctrl+Shift+W`
+  cierra la pestaña. `Ctrl+Shift++`, `Ctrl+Shift+-` y `Ctrl+Shift+0` ajustan
+  o restablecen el tamaño de letra. `Ctrl+C`, `Ctrl+D`, `Ctrl+W` y `Ctrl+T`
+  siguen llegando al programa de la terminal.
+
+## Privacidad
+
+Los dos interruptores superiores son independientes y empiezan en **OFF**.
+**Plegar un panel no desactiva la compartición.** En **ON**, los procesos con
+acceso al socket de Scout pueden leer lo siguiente, incluso al cambiar de pestaña:
+
+- **Share tab**: `desktop-tab` lee URL, título, texto o una captura visible
+  de la pestaña activa del navegador. No incluye el chat ni la terminal.
+- **Share term**: `desktop-term` lee el título y el texto de la terminal activa
+  hasta la fila del cursor, incluida la salida reciente anterior a la pantalla
+  (unas 500 líneas; máximo 128 KiB de texto). `--json` devuelve JSON y
+  `--lines N` recorta localmente el resultado a las últimas N líneas.
+
+La salida puede contener claves, comandos o datos privados, también del historial
+previo a activar el interruptor. Desactiva **Share term** antes de trabajar con
+secretos. El puente es de solo lectura: no permite enviar teclas, pegar texto,
+abrir pestañas ni ejecutar comandos. Al apagar ambos interruptores se desconecta;
+si otro escritorio sustituye la conexión, ambos vuelven a **OFF**.
