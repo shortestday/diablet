@@ -140,6 +140,7 @@ Read [SECURITY.md](./SECURITY.md) for the complete threat model and private vuln
 ### Emergent `.toolbox/` & Markdown `/commands`
 - Reusable scripts built by the agent live in `$WORKSPACE/.toolbox/` (e.g., a zero-dependency CDP helper). If `$WORKSPACE/.toolbox/INDEX.md` exists, Diablet safely injects up to 4 KiB (`O_NOFOLLOW`) into the system prompt so every model immediately knows what tools already exist.
 - Operator shortcuts live in `$WORKSPACE/.toolbox/commands/<name>.md` (0 fixed tokens in the system prompt). Typing `/name [args]` expands the template into your user message; a discreet `/` menu lists available commands.
+- **Shape Diablet without UI plugins:** Diablet intentionally avoids frontend plugins or third-party JS inside `index.html` to keep the authenticated chat origin free of supply-chain and XSS risk. Instead, extend it on the Unix side—add OS packages via `EXTRA_APT_PACKAGES` (e.g. `graphviz`), drop scripts or slash `/commands` in `.toolbox/`, or ask Diablet to render diagrams via `DIABLET_IMAGE:` or build sandboxed interactive mini-apps in Canvas (`/preview/<port>/`).
 - **Tip for smaller or local models:** if a smaller local model struggles with open-ended autonomous turns, drop a lightweight step-by-step command in `$WORKSPACE/.toolbox/commands/` (e.g., `/step` or `/plan` asking the model to outline a brief plan before running `bash`, adding 0 fixed tokens when unused), keep `Thinking` on `Low` (if supported), and raise `SCOUT_MAX_TIMEOUT_SEC` if local inference is slower.
 
 ### Ephemeral Subagent (`scout`)
