@@ -46,7 +46,7 @@ jobs:
           CGO_ENABLED=0 go build -o /dev/null ./cmd/desktop
 
       - name: Python stdlib script tests
-        run: python3 -m unittest scripts.test_diablet_task scripts.test_workspace_snapshot scripts.test_migrate_v2_workspace scripts.test_isolation
+        run: python3 -m unittest scripts.test_diablet_task scripts.test_workspace_snapshot scripts.test_isolation
 
       - name: Shell syntax & Compose config checks
         run: |

@@ -38,14 +38,19 @@ Run all checks locally before submitting a PR:
 grep -E '^[[:space:]]*require\b' go.mod && echo "ERROR: external deps found" || echo "OK: 0 deps"
 
 # 2. Go lint, race detector, and static binary builds
-go vet . ./cmd/gate ./cmd/scout
-go test -count=1 -shuffle=on -race . ./cmd/gate ./cmd/scout
+go vet . ./cmd/gate ./cmd/scout ./cmd/desktop-tab ./cmd/desktop-term
+CGO_ENABLED=0 go vet ./cmd/desktop
+go test -count=1 -shuffle=on -race . ./cmd/gate ./cmd/scout ./cmd/desktop-tab ./cmd/desktop-term
+CGO_ENABLED=0 go test -count=1 -shuffle=on ./cmd/desktop
 CGO_ENABLED=0 go build -o /dev/null .
 CGO_ENABLED=0 go build -o /dev/null ./cmd/gate
 CGO_ENABLED=0 go build -o /dev/null ./cmd/scout
+CGO_ENABLED=0 go build -o /dev/null ./cmd/desktop-tab
+CGO_ENABLED=0 go build -o /dev/null ./cmd/desktop-term
+CGO_ENABLED=0 go build -o /dev/null ./cmd/desktop
 
 # 3. Python stdlib script tests
-python3 -m unittest scripts.test_diablet_task scripts.test_workspace_snapshot scripts.test_migrate_v2_workspace scripts.test_isolation
+python3 -m unittest scripts.test_diablet_task scripts.test_workspace_snapshot scripts.test_isolation
 
 # 4. Shell & Compose validation
 for f in install.sh start.sh scripts/verify_isolation.sh eval/lab.sh; do bash -n "$f"; done

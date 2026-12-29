@@ -250,11 +250,13 @@ go run .
 
 ```bash
 # Go unit + E2E suite with race detector (0 dependencies)
-go vet . ./cmd/gate ./cmd/scout
-go test -count=1 -shuffle=on -race . ./cmd/gate ./cmd/scout
+go vet . ./cmd/gate ./cmd/scout ./cmd/desktop-tab ./cmd/desktop-term
+CGO_ENABLED=0 go vet ./cmd/desktop
+go test -count=1 -shuffle=on -race . ./cmd/gate ./cmd/scout ./cmd/desktop-tab ./cmd/desktop-term
+CGO_ENABLED=0 go test -count=1 -shuffle=on ./cmd/desktop
 
 # Python stdlib tests for scripts and isolation
-python3 -m unittest scripts.test_diablet_task scripts.test_workspace_snapshot scripts.test_migrate_v2_workspace scripts.test_isolation
+python3 -m unittest scripts.test_diablet_task scripts.test_workspace_snapshot scripts.test_isolation
 
 # Live container isolation audit (9 checks, read-only)
 ./scripts/verify_isolation.sh
@@ -272,15 +274,6 @@ python3 -m unittest scripts.test_diablet_task scripts.test_workspace_snapshot sc
 Consulta la metodología completa y los comandos para reproducir las pruebas en [BENCHMARKS.md](./BENCHMARKS.md).
 
 ---
-
-## Actualizar desde la v1 (rutas en español)
-
-Si tienes un espacio de trabajo de la v1 (`.recamara/`, `.sistema/`, `adjuntos/`, `proyecto/`, `oneshot_*`), ejecuta el migrador antes de iniciar la v2. Usa la biblioteca estándar, es idempotente y admite `--dry-run` para simular los cambios.
-
-```bash
-python3 scripts/migrate_v2_workspace.py --workspace ./workspace --config ./config --dry-run
-python3 scripts/migrate_v2_workspace.py --workspace ./workspace --config ./config
-```
 
 ## Contribuciones, créditos y licencia
 

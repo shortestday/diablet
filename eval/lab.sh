@@ -32,8 +32,6 @@ seed_toolbox() {
   if [ "$mode" = "cdp" ]; then
     if [ -f "$ROOT_DIR/workspace/.toolbox/cdp.py" ]; then
       cp "$ROOT_DIR/workspace/.toolbox/cdp.py" "$LAB_WS/.toolbox/cdp.py"
-    elif [ -f "$ROOT_DIR/workspace/.recamara/cdp.py" ]; then
-      cp "$ROOT_DIR/workspace/.recamara/cdp.py" "$LAB_WS/.toolbox/cdp.py"
     else
       echo "[lab] Note: no local workspace/.toolbox/cdp.py found; starting with empty .toolbox/" >&2
     fi

@@ -242,11 +242,13 @@ go run .
 
 ```bash
 # Go unit + E2E suite with race detector (0 dependencies)
-go vet . ./cmd/gate ./cmd/scout
-go test -count=1 -shuffle=on -race . ./cmd/gate ./cmd/scout
+go vet . ./cmd/gate ./cmd/scout ./cmd/desktop-tab ./cmd/desktop-term
+CGO_ENABLED=0 go vet ./cmd/desktop
+go test -count=1 -shuffle=on -race . ./cmd/gate ./cmd/scout ./cmd/desktop-tab ./cmd/desktop-term
+CGO_ENABLED=0 go test -count=1 -shuffle=on ./cmd/desktop
 
 # Python stdlib tests for scripts and isolation
-python3 -m unittest scripts.test_diablet_task scripts.test_workspace_snapshot scripts.test_migrate_v2_workspace scripts.test_isolation
+python3 -m unittest scripts.test_diablet_task scripts.test_workspace_snapshot scripts.test_isolation
 
 # Live container isolation audit (9 checks, read-only)
 ./scripts/verify_isolation.sh
@@ -264,15 +266,6 @@ python3 -m unittest scripts.test_diablet_task scripts.test_workspace_snapshot sc
 Full methodology and reproducible commands: [BENCHMARKS.md](./BENCHMARKS.md).
 
 ---
-
-## Upgrading from v1 (Spanish paths)
-
-If you have an existing v1 workspace (`.recamara/`, `.sistema/`, `adjuntos/`, `proyecto/`, `oneshot_*`), run the idempotent stdlib migrator (supports `--dry-run`) before starting v2:
-
-```bash
-python3 scripts/migrate_v2_workspace.py --workspace ./workspace --config ./config --dry-run
-python3 scripts/migrate_v2_workspace.py --workspace ./workspace --config ./config
-```
 
 ## Contributing, Credits & License
 

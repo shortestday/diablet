@@ -77,8 +77,7 @@ diablet/
 │   ├── verify_isolation.sh      # 9-check read-only isolation audit for live containers
 │   ├── workspace_snapshot.py    # Offline tar.gz workspace backup & CRC-verified restore
 │   ├── diablet_task.py          # Stdlib CLI client for /api/tasks (stdin/stdout, cron-friendly)
-│   ├── diablet.crontab.example  # flock-guarded cron example
-│   └── migrate_v2_workspace.py  # Idempotent v1 -> v2 workspace & models.json migrator
+│   └── diablet.crontab.example  # flock-guarded cron example
 ├── eval/                        # Reproducible 6-task SOTA suite, Phoenix runner, and lab.sh harness
 ├── config/                      # Runtime secrets (root:root 0700, git-ignored, outside /workspace)
 │   ├── auth.token               # 32-byte hex master key (0600)

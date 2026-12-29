@@ -33,7 +33,7 @@ CGO_ENABLED=0 go build -o /dev/null ./cmd/desktop-tab
 CGO_ENABLED=0 go build -o /dev/null ./cmd/desktop-term
 
 # Python stdlib script tests
-python3 -m unittest scripts.test_diablet_task scripts.test_workspace_snapshot scripts.test_migrate_v2_workspace scripts.test_isolation
+python3 -m unittest scripts.test_diablet_task scripts.test_workspace_snapshot scripts.test_isolation
 
 # Live container isolation audit (when running Docker)
 ./scripts/verify_isolation.sh
