@@ -26,7 +26,7 @@ See [ARCHITECTURE.md](./ARCHITECTURE.md) for the technical specification, [SECUR
 ## Quick Start (Local, Linux host, no `sudo`)
 
 - **Supported host:** **Linux only** (Docker Engine + Docker Compose v2, plus Python 3 or `realpath -m` to validate mount paths; seeding `/help` requires Python 3). macOS/Windows Docker Desktop and WSL2 hosts are currently unsupported due to bind-mount UID/permission semantics.
-- **Supported clients:** any browser or PWA device (Linux, macOS, Windows, Android, iOS).
+- **Supported clients:** any browser or PWA device (Linux, macOS, Windows, Android, iOS), or the optional native Linux client [diablet-desktop](./cmd/desktop/README.md) *(recommended on Linux desktop; works identically against local `http://127.0.0.1:8080` or a remote Tailscale server)*.
 
 > [!WARNING]
 > **Use at your own risk.** Diablet gives an LLM autonomous `bash` execution inside a container with public Internet egress and **no per-command confirmation prompts**. Review the [Security & Threat Model](#security--threat-model) and [SECURITY.md](./SECURITY.md) before mounting real repositories, allowlisting local endpoints, or spending API budget. Provided *as-is* under the [MIT License](./LICENSE) without warranty; you are solely responsible for what you mount, allowlist, and run.
@@ -99,6 +99,12 @@ services:
 ```
 
 Then rebuild only `diablet` with `docker compose up -d --build diablet`. Leaving `EXTRA_APT_PACKAGES` empty adds zero packages to the image.
+
+### Native Linux Desktop Client (Optional, Recommended on Linux)
+
+You do **not** need the desktop client to use Diablet—a browser or PWA already gives you the full core workspace. If you work on a Linux desktop, compiling the optional native GTK3 + WebKitGTK 4.1 + VTE 2.91 client (`0` Electron, `0` Go module deps) gives you an isolated side-by-side browser (bookmarks, DevTools `F12`, `Ctrl+scroll` zoom, `Share tab` read-only bridge), local/SSH VTE terminal tabs with live `⚙` presets (`Share term` read-only bridge), `Ctrl+V` chat screenshot paste, and native desktop turn alerts. It connects identically to a local instance (`http://127.0.0.1:8080`) or a remote server (`https://…`).
+
+See [cmd/desktop/README.md](./cmd/desktop/README.md) for install commands on **Debian / Ubuntu / Pop!_OS / Mint**, **Fedora**, **Arch / CachyOS / Manjaro**, and **openSUSE** (`go build -o diablet-desktop ./cmd/desktop`).
 
 ### Install as a Desktop / Mobile App (PWA)
 

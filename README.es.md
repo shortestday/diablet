@@ -26,7 +26,7 @@ Consulta la especificación técnica en [ARCHITECTURE.md](./ARCHITECTURE.md), el
 ## Inicio rápido en local (anfitrión Linux, sin `sudo`)
 
 - **Anfitrión soportado:** **solo Linux** (Docker Engine + Docker Compose v2 y Python 3 o `realpath -m` para validar las rutas de montaje; la creación inicial de `/help` requiere Python 3). Docker Desktop en macOS/Windows y WSL2 no están soportados por ahora debido al manejo de UID y permisos en los montajes.
-- **Clientes soportados:** cualquier navegador o dispositivo PWA (Linux, macOS, Windows, Android o iOS).
+- **Clientes soportados:** cualquier navegador o dispositivo PWA (Linux, macOS, Windows, Android o iOS), o el cliente nativo opcional para Linux [diablet-desktop](./cmd/desktop/README.md) *(recomendado en escritorio Linux; funciona igual contra `http://127.0.0.1:8080` en local que contra un servidor remoto por Tailscale)*.
 
 > [!WARNING]
 > **Úsalo bajo tu propia responsabilidad.** Diablet concede al modelo ejecución autónoma de `bash` dentro del contenedor con salida a Internet público y **sin confirmaciones por comando**. Revisa el [modelo de amenazas](#seguridad-y-modelo-de-amenazas) y [SECURITY.md](./SECURITY.md) antes de montar repositorios reales, autorizar servicios locales o consumir saldo de API. Se ofrece *tal cual* bajo la [licencia MIT](./LICENSE), sin garantía; eres el único responsable de lo que montas, autorizas y ejecutas.
@@ -100,6 +100,12 @@ services:
 ```
 
 Después reconstruye solo `diablet` con `docker compose up -d --build diablet`. Cuando `EXTRA_APT_PACKAGES` está vacío no se añade ningún paquete a la imagen.
+
+### Cliente nativo de escritorio para Linux (opcional, recomendado en Linux)
+
+**No** necesitas el cliente de escritorio para usar Diablet: desde cualquier navegador o PWA ya tienes todo el núcleo operativo. Si trabajas en un PC Linux, compilar el cliente nativo opcional en GTK3 + WebKitGTK 4.1 + VTE 2.91 (`0` Electron, `0` dependencias Go) añade un navegador aislado junto al chat (favoritos, DevTools `F12`, zoom `Ctrl+rueda`, puente de solo lectura `Share tab`), terminales VTE locales/SSH con presets `⚙` en caliente (puente de solo lectura `Share term`), pegado `Ctrl+V` de capturas en el chat y notificaciones nativas de escritorio. Funciona igual en local (`http://127.0.0.1:8080`) que contra un servidor remoto (`https://…`).
+
+Consulta [cmd/desktop/README.md](./cmd/desktop/README.md) para ver los comandos de instalación en **Debian / Ubuntu / Pop!_OS / Mint**, **Fedora**, **Arch / CachyOS / Manjaro** y **openSUSE** (`go build -o diablet-desktop ./cmd/desktop`).
 
 ### Instalar como aplicación de escritorio o móvil (PWA)
 
