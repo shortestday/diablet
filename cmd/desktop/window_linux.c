@@ -50,7 +50,6 @@ static const char OBSIDIAN_CSS[] =
     ".diablet-nav { background-color: #141312; border-bottom: 1px solid rgba(250,242,228,0.09); padding: 4px 6px; }"
     ".diablet-term-bar { background-color: #141312; border-top: 1px solid rgba(250,242,228,0.14);"
     "  border-bottom: 1px solid rgba(250,242,228,0.08); padding: 4px 8px; }"
-    ".diablet-term-tag { color: #7d7770; font-size: 10px; font-weight: 700; padding: 0 6px 0 2px; }"
     ".diablet-term-bar button.preset-chip { background-color: #1b1918; color: #c3beb7;"
     "  border: 1px solid rgba(250,242,228,0.12); border-radius: 99px; padding: 1px 10px; min-height: 22px; font-size: 12px; }"
     ".diablet-term-bar button.preset-chip:hover { color: #ffa27c; background-color: rgba(255,128,83,0.14); border-color: rgba(255,128,83,0.45); }"
@@ -668,9 +667,6 @@ static void terminal_panel(uintptr_t editor) {
     GtkBox *bar = GTK_BOX(gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 5));
     set_class(GTK_WIDGET(bar), "diablet-term-bar", TRUE);
     gtk_box_pack_start(GTK_BOX(term_panel), GTK_WIDGET(bar), FALSE, FALSE, 0);
-    GtkWidget *tag = gtk_label_new("NEW");
-    set_class(tag, "diablet-term-tag", TRUE);
-    gtk_box_pack_start(bar, tag, FALSE, FALSE, 0);
     GtkWidget *scroll = gtk_scrolled_window_new(NULL, NULL);
     gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(scroll), GTK_POLICY_AUTOMATIC, GTK_POLICY_NEVER);
     gtk_box_pack_start(bar, scroll, TRUE, TRUE, 0);
