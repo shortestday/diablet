@@ -134,9 +134,43 @@ static GtkWidget *tab_header(GtkWidget *label, GtkWidget *target, GCallback cb) 
     return header;
 }
 
+static const char NEW_TAB_HTML[] =
+    "<!doctype html><html lang='en'><head><meta charset='utf-8'><title>New tab</title><style>"
+    "html,body{margin:0;height:100%;background:#0d0d0c;color:#e8e3dc;font-family:system-ui,-apple-system,sans-serif;"
+    "background-image:radial-gradient(rgba(255,255,255,.07) 1px,transparent 1px);background-size:24px 24px;"
+    "display:flex;align-items:center;justify-content:center;text-align:center;user-select:none}"
+    ".box{max-width:420px;padding:32px}"
+    ".kicker{color:#9a9186;font-size:13px;letter-spacing:.08em;text-transform:uppercase;margin:14px 0 6px}"
+    "h1{margin:0 0 12px;font-size:22px;font-weight:650;color:#f5f0e8}"
+    "p{margin:0 0 8px;font-size:14px;line-height:1.55;color:#9a9186}"
+    "kbd{background:#1b1917;border:1px solid #302c28;border-radius:5px;padding:1px 6px;"
+    "font-family:ui-monospace,monospace;font-size:12px;color:#e8e3dc}"
+    "</style></head><body><div class='box'>"
+    "<svg width='76' height='60' viewBox='0 0 76 60' fill='none' aria-hidden='true'>"
+    "<rect x='4' y='4' width='48' height='34' rx='6' stroke='#5c554d' stroke-width='2' fill='#171513'/>"
+    "<rect x='16' y='13' width='48' height='34' rx='6' stroke='#787066' stroke-width='2' fill='#1c1917'/>"
+    "<circle cx='23' cy='20' r='1.5' fill='#787066'/><circle cx='28' cy='20' r='1.5' fill='#787066'/><circle cx='33' cy='20' r='1.5' fill='#787066'/>"
+    "<line x1='16' y1='25' x2='64' y2='25' stroke='#3a3530' stroke-width='1.5'/>"
+    "<line x1='24' y1='32' x2='44' y2='32' stroke='#5c554d' stroke-width='2' stroke-linecap='round'/>"
+    "<line x1='24' y1='38' x2='38' y2='38' stroke='#5c554d' stroke-width='2' stroke-linecap='round'/>"
+    "<path d='M48 34 L54 53 L58 46 L66 44 Z' fill='#1c1917' stroke='#ea5b2e' stroke-width='2' stroke-linejoin='round'/>"
+    "</svg>"
+    "<div class='kicker'>Browser</div>"
+    "<h1>Native isolated web pane</h1>"
+    "<p>Type a URL above or open a link from the chat.</p>"
+    "<p><kbd>Ctrl+T</kbd> new tab &middot; <kbd>Ctrl+B</kbd> hide &middot; <kbd>Share tab</kbd> lets the agent read this tab</p>"
+    "</div></body></html>";
+
+static void set_dark_bg(WebKitWebView *view) {
+    GdkRGBA dark;
+    gdk_rgba_parse(&dark, "#0d0d0c");
+    webkit_web_view_set_background_color(view, &dark);
+}
+
 static void attach_tab(WebKitWebView *view, gpointer data) {
     // Web content must never hide the native sharing indicator.
     webkit_settings_set_enable_fullscreen(webkit_web_view_get_settings(view), FALSE);
+    set_dark_bg(view);
     GtkWidget *label = gtk_label_new("New tab");
     GtkWidget *header = tab_header(label, GTK_WIDGET(view), G_CALLBACK(close_tab));
     g_signal_connect_object(view, "notify::title", G_CALLBACK(update_title), label, 0);
@@ -155,9 +189,12 @@ static void navigate(WebKitWebView *view, const char *input) {
     g_autofree char *value = g_strdup(input);
     g_strstrip(value);
     if (!view || !*value) return;
+    if (g_str_equal(value, "about:blank")) {
+        webkit_web_view_load_html(view, NEW_TAB_HTML, "about:blank");
+        return;
+    }
     g_autofree char *url = NULL;
-    if (g_ascii_strncasecmp(value, "https://", 8) && g_ascii_strncasecmp(value, "http://", 7)
-        && !g_str_equal(value, "about:blank")) {
+    if (g_ascii_strncasecmp(value, "https://", 8) && g_ascii_strncasecmp(value, "http://", 7)) {
         if (strstr(value, "://")) return;
         url = g_strconcat("https://", value, NULL);
     }
@@ -548,6 +585,7 @@ void desktop_run(char *url, char *start, uintptr_t toggle, uintptr_t editor) {
     browser = profile("browser");
     GtkWidget *left = webkit_web_view_new_with_context(chat);
     webkit_settings_set_enable_fullscreen(webkit_web_view_get_settings(WEBKIT_WEB_VIEW(left)), FALSE);
+    set_dark_bg(WEBKIT_WEB_VIEW(left));
     gtk_paned_pack1(paned, left, TRUE, TRUE);
     g_signal_connect(left, "create", G_CALLBACK(chat_link), NULL);
     webkit_web_view_load_uri(WEBKIT_WEB_VIEW(left), url);
