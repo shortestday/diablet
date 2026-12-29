@@ -24,6 +24,9 @@ static GPtrArray *bookmarks;
 static GtkWidget *bookmark_popover, *bookmark_list;
 static GtkButton *star;
 static GtkWidget *browser_btn, *term_btn;
+static GtkWindow *main_win;
+static GtkHeaderBar *main_header;
+static int chat_unread;
 static uintptr_t bookmark_handle;
 
 static const char OBSIDIAN_CSS[] =
@@ -370,11 +373,9 @@ static gboolean chat_permission(WebKitWebView *view, WebKitPermissionRequest *re
     return TRUE;
 }
 
-static gboolean chat_notify(WebKitWebView *view, WebKitNotification *notif, gpointer data) {
+static void send_desktop_notify(const char *title, const char *body) {
     GDBusConnection *bus = g_bus_get_sync(G_BUS_TYPE_SESSION, NULL, NULL);
-    if (!bus) return FALSE;
-    const char *title = webkit_notification_get_title(notif);
-    const char *body = webkit_notification_get_body(notif);
+    if (!bus) return;
     GVariantBuilder actions, hints;
     g_variant_builder_init(&actions, G_VARIANT_TYPE("as"));
     g_variant_builder_init(&hints, G_VARIANT_TYPE("a{sv}"));
@@ -384,7 +385,46 @@ static gboolean chat_notify(WebKitWebView *view, WebKitNotification *notif, gpoi
             title && *title ? title : "Diablet", body ? body : "", &actions, &hints, (gint32)-1),
         NULL, G_DBUS_CALL_FLAGS_NONE, -1, NULL, NULL, NULL);
     g_object_unref(bus);
+}
+
+static gboolean chat_notify(WebKitWebView *view, WebKitNotification *notif, gpointer data) {
+    send_desktop_notify(webkit_notification_get_title(notif), webkit_notification_get_body(notif));
     return TRUE;
+}
+
+static void chat_alert_ready(GObject *source, GAsyncResult *result, gpointer data) {
+    JSCValue *val = webkit_web_view_evaluate_javascript_finish(WEBKIT_WEB_VIEW(source), result, NULL);
+    if (!val) return;
+    g_autofree char *s = jsc_value_to_string(val);
+    g_object_unref(val);
+    if (s && g_str_equal(s, "1")) {
+        int n = GPOINTER_TO_INT(data);
+        g_autofree char *msg = n > 1 ? g_strdup_printf("%d turns completed", n) : g_strdup("Turn completed");
+        send_desktop_notify("Diablet", msg);
+    }
+}
+
+// WebKitGTK 4.1 does not emit WebKitWebView::show-notification for ServiceWorker
+// reg.showNotification(). Mirror Diablet's "(N) Diablet" title to the header bar
+// and emit a native D-Bus notification when unread count rises with Alerts enabled.
+static void chat_title_changed(WebKitWebView *view, GParamSpec *prop, gpointer data) {
+    const char *title = webkit_web_view_get_title(view);
+    if (!title || !*title) return;
+    if (main_win) gtk_window_set_title(main_win, title);
+    if (main_header) gtk_header_bar_set_title(main_header, title);
+    int n = 0;
+    if (title[0] == '(') {
+        char *end = NULL;
+        gint64 parsed = g_ascii_strtoll(title + 1, &end, 10);
+        if (end && *end == ')' && parsed > 0 && parsed < 10000) n = (int)parsed;
+    }
+    int prev = chat_unread;
+    chat_unread = n;
+    if (n > prev) {
+        webkit_web_view_evaluate_javascript(view,
+            "localStorage.getItem('diablet.alerts')==='1'?'1':'0'",
+            -1, NULL, NULL, NULL, chat_alert_ready, GINT_TO_POINTER(n));
+    }
 }
 
 static void enter_url(GtkEntry *entry, gpointer data) {
@@ -897,12 +937,14 @@ static GtkWidget *header_button(GtkHeaderBar *header, const char *label, GCallba
 
 void desktop_run(char *url, char *start, uintptr_t toggle, uintptr_t editor, uintptr_t bookmarks_editor) {
     GtkWidget *win = gtk_window_new(GTK_WINDOW_TOPLEVEL);
-    gtk_window_set_title(GTK_WINDOW(win), "Diablet");
-    gtk_window_set_default_size(GTK_WINDOW(win), 1440, 900);
+    main_win = GTK_WINDOW(win);
+    gtk_window_set_title(main_win, "Diablet");
+    gtk_window_set_default_size(main_win, 1440, 900);
     g_signal_connect(win, "destroy", G_CALLBACK(shutdown_ui), (gpointer)toggle);
     g_signal_connect(win, "key-press-event", G_CALLBACK(key), NULL);
 
     GtkHeaderBar *header = GTK_HEADER_BAR(gtk_header_bar_new());
+    main_header = header;
     gtk_header_bar_set_show_close_button(header, TRUE);
     gtk_header_bar_set_title(header, "Diablet");
     gtk_window_set_titlebar(GTK_WINDOW(win), GTK_WIDGET(header));
@@ -931,6 +973,7 @@ void desktop_run(char *url, char *start, uintptr_t toggle, uintptr_t editor, uin
     g_signal_connect(left, "create", G_CALLBACK(chat_link), NULL);
     g_signal_connect(left, "permission-request", G_CALLBACK(chat_permission), NULL);
     g_signal_connect(left, "show-notification", G_CALLBACK(chat_notify), NULL);
+    g_signal_connect(left, "notify::title", G_CALLBACK(chat_title_changed), NULL);
     webkit_web_view_load_uri(WEBKIT_WEB_VIEW(left), url);
 
     panel = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
