@@ -25,7 +25,21 @@ terminar el proceso se cierra sola. Al cerrar la última se pliega el panel.
 Arrastra los separadores para ajustar la altura de la terminal y el ancho del
 navegador.
 
-Puedes editar `terminals` en `config.json` y reiniciar el cliente. Ejemplo:
+Pulsa **⚙** a la derecha de los botones `+ nombre` para gestionar los presets.
+En **Terminal presets**, escribe un **Name** único y un **Command** (por
+ejemplo, `ssh user@host`) y pulsa **Add**. Deja **Command** vacío para usar
+tu shell local. Para eliminar un preset, pulsa `×` en su fila. Si eliminas el
+último, se restaura `Local`. Los cambios se guardan en tu equipo y actualizan
+los botones al instante, sin reiniciar ni cerrar las pestañas abiertas.
+
+Usa comillas simples o dobles para agrupar argumentos, por ejemplo
+`ssh -i "mi clave" user@host`. Fuera de las comillas simples, `\` hace que
+el carácter siguiente sea literal. No se expanden variables ni comodines, y
+`|` y `>` se pasan al programa como argumentos, no como operadores de shell.
+El puente no puede crear, modificar, eliminar ni lanzar presets.
+
+**Opción avanzada:** también puedes editar `terminals` en `config.json`
+con el cliente cerrado. Ejemplo:
 
 ```json
 {

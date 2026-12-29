@@ -15,6 +15,7 @@ static GtkPaned *vertical;
 static GtkWidget *term_panel;
 static GtkNotebook *term_tabs;
 static GPtrArray *presets;
+static GtkBox *preset_buttons;
 static int term_height = 320;
 static WebKitWebContext *browser;
 static int split = 720;
@@ -187,7 +188,7 @@ static void back(GtkButton *button, gpointer data) { if (active()) webkit_web_vi
 static void forward(GtkButton *button, gpointer data) { if (active()) webkit_web_view_go_forward(active()); }
 static void reload(GtkButton *button, gpointer data) { if (active()) webkit_web_view_reload(active()); }
 
-// Each immutable string vector is [preset name, argv..., NULL]. Only local
+// Each immutable string vector is [name, display text, argv..., NULL]. Only local
 // buttons and Ctrl+J can open a terminal; reads never create or focus one.
 void desktop_preset(char **preset) {
     if (!presets) presets = g_ptr_array_new_with_free_func((GDestroyNotify)g_strfreev);
@@ -242,7 +243,7 @@ static void open_terminal(GtkButton *button, gpointer data) {
     gdk_rgba_parse(&bg, "#0d1117");
     vte_terminal_set_colors(term, &fg, &bg, NULL, 0);
     vte_terminal_set_scrollback_lines(term, 10000);
-    g_object_set_data(G_OBJECT(term), "preset-name", preset[0]);
+    g_object_set_data_full(G_OBJECT(term), "preset-name", g_strdup(preset[0]), g_free);
     GtkWidget *page = gtk_scrolled_window_new(NULL, NULL);
     gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(page), GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC);
     gtk_container_add(GTK_CONTAINER(page), GTK_WIDGET(term));
@@ -257,7 +258,7 @@ static void open_terminal(GtkButton *button, gpointer data) {
     char *local[] = {(char *)(shell && *shell ? shell : "/bin/bash"), NULL};
     g_auto(GStrv) env = g_environ_unsetenv(g_get_environ(), "DIABLET_AUTH_TOKEN");
     env = g_environ_unsetenv(env, "TERM"); // let VTE advertise its own terminal type
-    vte_terminal_spawn_async(term, VTE_PTY_DEFAULT, g_get_home_dir(), preset[1] ? preset + 1 : local,
+    vte_terminal_spawn_async(term, VTE_PTY_DEFAULT, g_get_home_dir(), preset[2] ? preset + 2 : local,
         env, G_SPAWN_SEARCH_PATH | VTE_SPAWN_NO_PARENT_ENVV, NULL, NULL, NULL, -1, NULL, spawned, NULL);
 }
 
@@ -274,19 +275,150 @@ static void toggle_terminal(GtkButton *button, gpointer data) {
     else open_terminal(NULL, g_ptr_array_index(presets, 0));
 }
 
-static void terminal_panel(void) {
-    term_panel = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
-    gtk_paned_pack2(vertical, term_panel, FALSE, FALSE);
-    GtkBox *bar = GTK_BOX(gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 3));
-    gtk_box_pack_start(GTK_BOX(term_panel), GTK_WIDGET(bar), FALSE, FALSE, 0);
+static void destroy_child(GtkWidget *child, gpointer data) {
+    gtk_widget_destroy(child);
+}
+
+void desktop_clear_presets(void) {
+    // Disconnect launch buttons before freeing the vectors they reference.
+    gtk_container_foreach(GTK_CONTAINER(preset_buttons), destroy_child, NULL);
+    g_ptr_array_set_size(presets, 0);
+}
+
+static void show_preset_buttons(void) {
     for (guint i = 0; i < presets->len; i++) {
         char **preset = g_ptr_array_index(presets, i);
         g_autofree char *name = g_strconcat("+ ", preset[0], NULL);
         GtkWidget *b = gtk_button_new_with_label(name);
         gtk_button_set_relief(GTK_BUTTON(b), GTK_RELIEF_NONE);
-        gtk_box_pack_start(bar, b, FALSE, FALSE, 0);
+        gtk_box_pack_start(preset_buttons, b, FALSE, FALSE, 0);
         g_signal_connect(b, "clicked", G_CALLBACK(open_terminal), preset);
     }
+    gtk_widget_show_all(GTK_WIDGET(preset_buttons));
+}
+
+typedef struct {
+    uintptr_t editor;
+    GtkWidget *list, *name, *command, *error;
+} PresetDialog;
+
+static void show_preset_rows(PresetDialog *ui);
+
+static void change_preset(GtkButton *button, gpointer data) {
+    PresetDialog *ui = data;
+    GtkWidget *row = gtk_widget_get_ancestor(GTK_WIDGET(button), GTK_TYPE_LIST_BOX_ROW);
+    int remove = row ? gtk_list_box_row_get_index(GTK_LIST_BOX_ROW(row)) : -1;
+    char *error = savePresets(ui->editor, remove,
+        (char *)gtk_entry_get_text(GTK_ENTRY(ui->name)), (char *)gtk_entry_get_text(GTK_ENTRY(ui->command)));
+    gtk_label_set_text(GTK_LABEL(ui->error), error ? error : "");
+    if (error) {
+        free(error);
+        return;
+    }
+    if (!row) {
+        gtk_entry_set_text(GTK_ENTRY(ui->name), "");
+        gtk_entry_set_text(GTK_ENTRY(ui->command), "");
+        gtk_widget_grab_focus(ui->name);
+    }
+    show_preset_buttons();
+    show_preset_rows(ui);
+}
+
+static GtkWidget *preset_label(const char *text, int width) {
+    GtkWidget *label = gtk_label_new(text);
+    gtk_label_set_xalign(GTK_LABEL(label), 0);
+    gtk_label_set_ellipsize(GTK_LABEL(label), PANGO_ELLIPSIZE_END);
+    gtk_label_set_width_chars(GTK_LABEL(label), width);
+    gtk_widget_set_tooltip_text(label, text);
+    return label;
+}
+
+static void show_preset_rows(PresetDialog *ui) {
+    gtk_container_foreach(GTK_CONTAINER(ui->list), destroy_child, NULL);
+    for (guint i = 0; i < presets->len; i++) {
+        char **preset = g_ptr_array_index(presets, i);
+        GtkBox *row = GTK_BOX(gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8));
+        gtk_box_pack_start(row, preset_label(preset[0], 18), FALSE, FALSE, 4);
+        GtkWidget *cmd = preset_label(preset[2] ? preset[1] : "(default shell)", 32);
+        gtk_style_context_add_class(gtk_widget_get_style_context(cmd), GTK_STYLE_CLASS_DIM_LABEL);
+        gtk_box_pack_start(row, cmd, TRUE, TRUE, 0);
+        GtkWidget *remove = gtk_button_new_with_label("×");
+        gtk_button_set_relief(GTK_BUTTON(remove), GTK_RELIEF_NONE);
+        gtk_widget_set_tooltip_text(remove, "Remove preset");
+        gtk_box_pack_end(row, remove, FALSE, FALSE, 0);
+        g_signal_connect(remove, "clicked", G_CALLBACK(change_preset), ui);
+        gtk_container_add(GTK_CONTAINER(ui->list), GTK_WIDGET(row));
+    }
+    gtk_widget_show_all(ui->list);
+}
+
+static void manage_presets(GtkButton *button, gpointer data) {
+    GtkWindow *win = GTK_WINDOW(gtk_widget_get_toplevel(GTK_WIDGET(button)));
+    GtkWidget *dialog = gtk_dialog_new_with_buttons("Terminal presets", win,
+        GTK_DIALOG_MODAL | GTK_DIALOG_DESTROY_WITH_PARENT, "Close", GTK_RESPONSE_CLOSE, NULL);
+    g_signal_connect(dialog, "response", G_CALLBACK(gtk_widget_destroy), NULL);
+    PresetDialog *ui = g_new0(PresetDialog, 1);
+    g_object_set_data_full(G_OBJECT(dialog), "preset-dialog", ui, g_free);
+    ui->editor = (uintptr_t)data;
+    GtkBox *box = GTK_BOX(gtk_dialog_get_content_area(GTK_DIALOG(dialog)));
+    gtk_container_set_border_width(GTK_CONTAINER(box), 16);
+    gtk_box_set_spacing(box, 10);
+    GtkWidget *scroll = gtk_scrolled_window_new(NULL, NULL);
+    gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(scroll), GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC);
+    gtk_scrolled_window_set_min_content_height(GTK_SCROLLED_WINDOW(scroll), 160);
+    gtk_scrolled_window_set_shadow_type(GTK_SCROLLED_WINDOW(scroll), GTK_SHADOW_IN);
+    gtk_box_pack_start(box, scroll, TRUE, TRUE, 0);
+    ui->list = gtk_list_box_new();
+    gtk_list_box_set_selection_mode(GTK_LIST_BOX(ui->list), GTK_SELECTION_NONE);
+    gtk_container_add(GTK_CONTAINER(scroll), ui->list);
+    show_preset_rows(ui);
+
+    GtkGrid *form = GTK_GRID(gtk_grid_new());
+    gtk_grid_set_column_spacing(form, 8);
+    gtk_grid_set_row_spacing(form, 4);
+    gtk_box_pack_start(box, GTK_WIDGET(form), FALSE, FALSE, 0);
+    ui->name = gtk_entry_new();
+    ui->command = gtk_entry_new();
+    gtk_entry_set_placeholder_text(GTK_ENTRY(ui->name), "e.g. Server SSH");
+    gtk_entry_set_placeholder_text(GTK_ENTRY(ui->command), "empty = default shell, e.g. ssh user@host");
+    gtk_entry_set_width_chars(GTK_ENTRY(ui->command), 40);
+    gtk_widget_set_hexpand(ui->command, TRUE);
+    GtkWidget *name = gtk_label_new("Name"), *command = gtk_label_new("Command");
+    gtk_widget_set_halign(name, GTK_ALIGN_START);
+    gtk_widget_set_halign(command, GTK_ALIGN_START);
+    gtk_grid_attach(form, name, 0, 0, 1, 1);
+    gtk_grid_attach(form, command, 1, 0, 1, 1);
+    gtk_grid_attach(form, ui->name, 0, 1, 1, 1);
+    gtk_grid_attach(form, ui->command, 1, 1, 1, 1);
+    GtkWidget *add = gtk_button_new_with_label("Add");
+    gtk_grid_attach(form, add, 2, 1, 1, 1);
+    g_signal_connect(add, "clicked", G_CALLBACK(change_preset), ui);
+    g_signal_connect_swapped(ui->command, "activate", G_CALLBACK(gtk_button_clicked), add);
+    ui->error = gtk_label_new(NULL);
+    gtk_label_set_xalign(GTK_LABEL(ui->error), 0);
+    gtk_label_set_line_wrap(GTK_LABEL(ui->error), TRUE);
+    gtk_style_context_add_class(gtk_widget_get_style_context(ui->error), GTK_STYLE_CLASS_ERROR);
+    gtk_box_pack_start(box, ui->error, FALSE, FALSE, 0);
+    gtk_widget_grab_focus(ui->name);
+    gtk_widget_show_all(dialog);
+}
+
+static void terminal_panel(uintptr_t editor) {
+    term_panel = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+    gtk_paned_pack2(vertical, term_panel, FALSE, FALSE);
+    GtkBox *bar = GTK_BOX(gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 3));
+    gtk_box_pack_start(GTK_BOX(term_panel), GTK_WIDGET(bar), FALSE, FALSE, 0);
+    GtkWidget *scroll = gtk_scrolled_window_new(NULL, NULL);
+    gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(scroll), GTK_POLICY_AUTOMATIC, GTK_POLICY_NEVER);
+    gtk_box_pack_start(bar, scroll, TRUE, TRUE, 0);
+    preset_buttons = GTK_BOX(gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 3));
+    gtk_container_add(GTK_CONTAINER(scroll), GTK_WIDGET(preset_buttons));
+    show_preset_buttons();
+    GtkWidget *manage = gtk_button_new_with_label("⚙");
+    gtk_button_set_relief(GTK_BUTTON(manage), GTK_RELIEF_NONE);
+    gtk_widget_set_tooltip_text(manage, "Manage terminal presets");
+    gtk_box_pack_end(bar, manage, FALSE, FALSE, 0);
+    g_signal_connect(manage, "clicked", G_CALLBACK(manage_presets), (gpointer)editor);
     term_tabs = GTK_NOTEBOOK(gtk_notebook_new());
     gtk_notebook_set_scrollable(term_tabs, TRUE);
     gtk_box_pack_start(GTK_BOX(term_panel), GTK_WIDGET(term_tabs), TRUE, TRUE, 0);
@@ -391,7 +523,7 @@ static void button(GtkBox *box, const char *label, GCallback cb) {
     g_signal_connect(b, "clicked", cb, NULL);
 }
 
-void desktop_run(char *url, char *start, uintptr_t toggle) {
+void desktop_run(char *url, char *start, uintptr_t toggle, uintptr_t editor) {
     GtkWidget *win = gtk_window_new(GTK_WINDOW_TOPLEVEL);
     gtk_window_set_title(GTK_WINDOW(win), "Diablet");
     gtk_window_set_default_size(GTK_WINDOW(win), 1440, 900);
@@ -411,7 +543,7 @@ void desktop_run(char *url, char *start, uintptr_t toggle) {
     gtk_box_pack_start(root, GTK_WIDGET(vertical), TRUE, TRUE, 0);
     paned = GTK_PANED(gtk_paned_new(GTK_ORIENTATION_HORIZONTAL));
     gtk_paned_pack1(vertical, GTK_WIDGET(paned), TRUE, TRUE);
-    terminal_panel();
+    terminal_panel(editor);
     WebKitWebContext *chat = profile("chat");
     browser = profile("browser");
     GtkWidget *left = webkit_web_view_new_with_context(chat);

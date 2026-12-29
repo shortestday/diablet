@@ -10,7 +10,8 @@ package main
 int desktop_init(void);
 int desktop_configure(char **url, char **token);
 void desktop_preset(char **preset);
-void desktop_run(char *url, char *start, uintptr_t toggle);
+void desktop_clear_presets(void);
+void desktop_run(char *url, char *start, uintptr_t toggle, uintptr_t editor);
 void desktop_queue(uintptr_t job);
 int desktop_read(uintptr_t job, int screenshot);
 int desktop_terminal(char **title, char **text);
@@ -58,8 +59,8 @@ func (gtkWindow) configure(cfg *config) bool {
 // GTK copies the name and literal argv before returning. No preset or
 // command arguments are accepted from the bridge.
 func addPreset(p terminalPreset) {
-	args := make([]*C.char, 0, len(p.Cmd)+2)
-	for _, value := range append([]string{p.Name}, p.Cmd...) {
+	args := make([]*C.char, 0, len(p.Cmd)+3)
+	for _, value := range append([]string{p.Name, formatCommand(p.Cmd)}, p.Cmd...) {
 		str := C.CString(value)
 		defer C.free(unsafe.Pointer(str))
 		args = append(args, str)
@@ -68,7 +69,22 @@ func addPreset(p terminalPreset) {
 	C.desktop_preset(&args[0])
 }
 
-func (gtkWindow) run(cfg config, toggle func(bool, bool)) {
+//export savePresets
+func savePresets(id C.uintptr_t, remove C.int, name, command *C.char) *C.char {
+	e := cgo.Handle(id).Value().(*presetEditor)
+	if err := e.save(int(remove), C.GoString(name), C.GoString(command)); err != nil {
+		return C.CString(err.Error()) // freed by the dialog
+	}
+	C.desktop_clear_presets()
+	for _, p := range e.presets {
+		addPreset(p)
+	}
+	return nil
+}
+
+func (gtkWindow) run(cfg config, path string, toggle func(bool, bool)) {
+	editor := cgo.NewHandle(&presetEditor{path: path, presets: cfg.Terminals})
+	defer editor.Delete()
 	for _, p := range cfg.Terminals {
 		addPreset(p)
 	}
@@ -77,7 +93,7 @@ func (gtkWindow) run(cfg config, toggle func(bool, bool)) {
 	defer C.free(unsafe.Pointer(start))
 	h := cgo.NewHandle(toggle)
 	defer h.Delete()
-	C.desktop_run(url, start, C.uintptr_t(h))
+	C.desktop_run(url, start, C.uintptr_t(h), C.uintptr_t(editor))
 }
 
 //export desktopToggle

@@ -148,6 +148,154 @@ func TestTerminalPresets(t *testing.T) {
 	}
 }
 
+func TestParseCommand(t *testing.T) {
+	for _, tc := range []struct {
+		raw  string
+		want []string
+	}{
+		{"", []string{}},
+		{" \t\n ", []string{}},
+		{"  ssh\t-p  2222 user@host ", []string{"ssh", "-p", "2222", "user@host"}},
+		{`'/path with spaces/app' "a b" 'María Díaz'`, []string{"/path with spaces/app", "a b", "María Díaz"}},
+		{`cmd pre"two words"'!' '' ""`, []string{"cmd", "pretwo words!", "", ""}},
+		{`cmd one\ two \" \' \\ "a\"b" 'c:\tmp'`, []string{"cmd", "one two", `"`, `'`, `\`, `a"b`, `c:\tmp`}},
+		{`cmd '$HOME' * | > ; $(whoami) && ~`, []string{"cmd", "$HOME", "*", "|", ">", ";", "$(whoami)", "&&", "~"}},
+	} {
+		got, err := parseCommand(tc.raw)
+		if err != nil || !reflect.DeepEqual(got, tc.want) {
+			t.Errorf("parseCommand(%q) = %#v, %v; want %#v", tc.raw, got, err, tc.want)
+		}
+	}
+	for _, bad := range []string{`'`, `cmd "open`, `cmd 'open`, `cmd \`, `cmd "\`, `'' arg`, `""`, "a\x00b", "cmd '\x00'", "cmd \\\x00"} {
+		if _, err := parseCommand(bad); err == nil {
+			t.Errorf("accepted invalid command %q", bad)
+		}
+	}
+}
+
+func TestFormatCommand(t *testing.T) {
+	for _, argv := range [][]string{
+		{}, {"ssh", "user@host"}, {"/my app", "", "it's", `"`, `\`, `\"`, "Español\t🙂", "a\nb", "a\u2003b"},
+	} {
+		display := formatCommand(argv)
+		got, err := parseCommand(display)
+		if err != nil || !reflect.DeepEqual(got, argv) {
+			t.Errorf("%q formatted as %q parsed as %#v (%v)", argv, display, got, err)
+		}
+	}
+	if got := formatCommand([]string{"ssh", "-p", "2222", "user@host"}); got != "ssh -p 2222 user@host" {
+		t.Errorf("unexpected display: %q", got)
+	}
+}
+
+func TestPresetEditor(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "desktop", "config.json")
+	disk := config{ServerURL: "https://saved.test/", Token: " saved ", StartURL: "https://start.test/"}
+	if err := saveConfig(path, disk); err != nil {
+		t.Fatal(err)
+	}
+	runtime := config{ServerURL: "https://temporary.test", Token: "temporary", StartURL: "about:blank"}
+	if err := runtime.validate(); err != nil {
+		t.Fatal(err)
+	}
+	editor := presetEditor{path: path, presets: runtime.Terminals}
+	local := terminalPreset{Name: "Local", Cmd: []string{}}
+	remote := terminalPreset{Name: "Server SSH", Cmd: []string{"ssh", "-i", "my key", "user@host"}}
+	shell := terminalPreset{Name: "Shell", Cmd: []string{}}
+	check := func(remove int, name, raw string, want ...terminalPreset) {
+		t.Helper()
+		if err := editor.save(remove, name, raw); err != nil {
+			t.Fatal(err)
+		}
+		disk.Terminals = want
+		got, err := loadConfig(path) // also enforces 0600
+		if err != nil || !reflect.DeepEqual(got, disk) || !reflect.DeepEqual(editor.presets, want) {
+			t.Fatalf("disk: %#v (%v); editor: %#v; want %#v", got, err, editor.presets, disk)
+		}
+	}
+	check(-1, " Server SSH ", `ssh -i "my key" user@host`, local, remote)
+	// External credential changes after the dialog opened must survive too.
+	disk.Token = "rotated"
+	disk.StartURL = ""
+	if err := saveConfig(path, disk); err != nil {
+		t.Fatal(err)
+	}
+	check(-1, "Shell", "", local, remote, shell)
+	check(1, "", "", local, shell)
+	check(0, "", "", shell)
+	check(0, "", "", local)
+	if !reflect.DeepEqual(runtime.Terminals, []terminalPreset{local}) {
+		t.Fatal("mutated the startup config")
+	}
+}
+
+func TestPresetEditorPreservesOtherFields(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.json")
+	editor := presetEditor{path: path}
+	if err := editor.save(-1, "Local", ""); err != nil {
+		t.Fatal(err)
+	}
+	var fields map[string]json.RawMessage
+	if err := readConfig(path, &fields); err != nil || len(fields) != 1 || fields["terminals"] == nil {
+		t.Fatalf("expected only terminals for a new file, got %v (%v)", fields, err)
+	}
+	const extra = `{"n":12345678901234567890}`
+	fields["future"] = json.RawMessage(extra)
+	fields["start_url"] = json.RawMessage(`""`)
+	if err := saveConfig(path, fields); err != nil {
+		t.Fatal(err)
+	}
+	if err := editor.save(-1, "Test", "printf test"); err != nil {
+		t.Fatal(err)
+	}
+	fields = nil
+	if err := readConfig(path, &fields); err != nil || len(fields) != 3 || string(fields["future"]) != extra || string(fields["start_url"]) != `""` {
+		t.Fatalf("lost unrelated fields: %v (%v)", fields, err)
+	}
+}
+
+func TestPresetEditorRejectsInvalidChanges(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.json")
+	initial := []terminalPreset{{Name: "Local", Cmd: []string{}}, {Name: "Other", Cmd: []string{"echo"}}}
+	editor := presetEditor{path: path, presets: initial}
+	if err := saveConfig(path, config{Terminals: initial}); err != nil {
+		t.Fatal(err)
+	}
+	reject := func(remove int, name, raw string) {
+		t.Helper()
+		before, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := editor.save(remove, name, raw); err == nil {
+			t.Fatalf("accepted change %d %q %q", remove, name, raw)
+		}
+		after, err := os.ReadFile(path)
+		if err != nil || string(before) != string(after) || !reflect.DeepEqual(editor.presets, initial) || editor.presets[0].Name != "Local" {
+			t.Fatal("failed save changed file or UI state", err)
+		}
+	}
+	reject(-1, "  ", "")
+	reject(-1, "a\x00b", "")
+	reject(-1, " Local ", "")
+	reject(-1, "New", `echo "`)
+	reject(-1, "New", `''`)
+	reject(-1, "New", "echo \x00")
+	reject(-2, "", "")
+	reject(len(initial), "", "")
+	if err := os.WriteFile(path, []byte("{broken"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	reject(0, "", "")
+	if err := saveConfig(path, config{Terminals: initial}); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(path, 0644); err != nil {
+		t.Fatal(err)
+	}
+	reject(0, "", "")
+}
+
 func TestConfig(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "desktop", "config.json")
 	cfg := config{ServerURL: "https://example.test/", Token: "test"}
