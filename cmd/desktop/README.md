@@ -33,7 +33,7 @@ The chat unlocks on its own login page; the desktop bridge never injects the mas
 
 ## Browser & Bookmarks
 
-The browser pane toggles via **Browser** or `Ctrl+B`. Between the URL bar and `+`, two controls manage local bookmarks:
+The browser pane toggles via **Browser** or `Ctrl+B` (new tabs open via the `+` button on the tab bar or `Ctrl+T`; browser tabs include WebKit DevTools via `F12` / `Ctrl+Shift+I` / *Inspect Element*, and `Ctrl+scroll` zoom). Next to the URL bar, two controls manage local bookmarks:
 
 - **`☆` / `★`:** adds or removes the active tab (disabled on `about:blank` and non-`http(s)` URLs). Uses the page title, falling back to the hostname.
 - **`▾`:** opens a popover listing saved bookmarks. Left-click opens in the active tab; middle-click opens in a new tab; `×` removes immediately.

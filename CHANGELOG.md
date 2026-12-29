@@ -7,9 +7,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 ## [2.1.0] - 2026-12-29
 
 ### Added
-- Optional native Linux desktop client (`cmd/desktop`, `diablet-desktop`) built with Go + OS-native GTK3, WebKitGTK 4.1, and VTE 2.91 (zero Electron, zero `require` entries in `go.mod`):
-  - Single fused Obsidian & Ember `GtkHeaderBar` with collapsible **Browser** (`Ctrl+B`) and **Terminal** (`Ctrl+J`) panes, isolated `chat/` and `browser/` WebKit profiles, and dark Obsidian & Ember `about:blank` portal (switching back to a white canvas on `http(s)` pages so unstyled HTML and WebKit error pages stay legible).
-  - Browser **bookmarks** (`☆`/`★` toggle + `▾` popover with middle-click new tab and instant `×` removal) persisted atomically (`0600`) in `~/.config/diablet-desktop/config.json`.
+- Optional native Linux desktop client (`cmd/desktop`, `diablet-desktop`) built with Go + OS-native GTK3, WebKitGTK 4.1, and VTE 2.91 (zero Electron, zero `require` entries in `go.mod`; build instructions documented for Debian/Ubuntu/Pop!_OS, Fedora, Arch, and openSUSE):
+  - Single fused Obsidian & Ember `GtkHeaderBar` (mirroring `(N) Diablet` unread count) with collapsible **Browser** (`Ctrl+B`) and **Terminal** (`Ctrl+J`) panes, isolated `chat/` and `browser/` WebKit profiles, and dark Obsidian & Ember `about:blank` portal (switching back to a white canvas on `http(s)` pages so unstyled HTML and WebKit error pages stay legible).
+  - Browser **bookmarks** (`☆`/`★` toggle + `▾` popover with middle-click new tab and instant `×` removal) persisted atomically (`0600`) in `~/.config/diablet-desktop/config.json`, tab-bar `+` new-tab button, **`Ctrl+scroll`** zoom, and **WebKit DevTools** (`F12` / `Ctrl+Shift+I` / *Inspect Element*, browser pane only).
+  - Native background chat **desktop notifications** (chat origin only, mirroring `GtkWindow:is-active` into `document.hidden` so Wayland/COSMIC minimize and unfocus trigger turn alerts cleanly).
   - Direct clipboard image paste (**`Ctrl+V`**) into the chat composer via native `GtkClipboard` PNG encoding (working around WebKitGTK's `<textarea>` image-paste limitation without touching `index.html` or the server).
   - Multi-tab local **VTE 2.91 terminal drawer** with literal-argv presets (no `sh -c`), live GTK `⚙` preset manager dialog without restarting, `VTE < 0.78` compatibility fallback (`vte_terminal_get_window_title`), and distinct preset launcher pills vs active Ember-dot tabs.
 - Strictly **read-only, opt-in desktop bridge** (`bridge.go`, `internal/desktop/`, `/api/desktop/{events,reply,status}`, and static CLIs `/usr/local/bin/desktop-tab` and `/usr/local/bin/desktop-term` over `/tmp/diablet-scout.sock`):
