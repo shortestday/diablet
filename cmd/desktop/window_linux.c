@@ -48,10 +48,21 @@ static const char OBSIDIAN_CSS[] =
     "  background-color: rgba(220,58,46,0.24); border-color: #ff6b6b; color: #ffd4d4; font-weight: 600; }"
     "button.destructive-action:hover { background-color: rgba(220,58,46,0.36); color: #ffffff; }"
     ".diablet-nav { background-color: #141312; border-bottom: 1px solid rgba(250,242,228,0.09); padding: 4px 6px; }"
-    ".diablet-term-bar { background-color: #111110; border-top: 1px solid rgba(250,242,228,0.12);"
-    "  border-bottom: 1px solid rgba(250,242,228,0.08); padding: 2px 6px; }"
-    ".diablet-term-bar button { font-weight: 500; color: #c3beb7; padding: 2px 8px; }"
-    ".diablet-term-bar button:hover { color: #ffa27c; background-color: rgba(255,128,83,0.10); }"
+    ".diablet-term-bar { background-color: #141312; border-top: 1px solid rgba(250,242,228,0.14);"
+    "  border-bottom: 1px solid rgba(250,242,228,0.08); padding: 4px 8px; }"
+    ".diablet-term-tag { color: #7d7770; font-size: 10px; font-weight: 700; padding: 0 6px 0 2px; }"
+    ".diablet-term-bar button.preset-chip { background-color: #1b1918; color: #c3beb7;"
+    "  border: 1px solid rgba(250,242,228,0.12); border-radius: 99px; padding: 1px 10px; min-height: 22px; font-size: 12px; }"
+    ".diablet-term-bar button.preset-chip:hover { color: #ffa27c; background-color: rgba(255,128,83,0.14); border-color: rgba(255,128,83,0.45); }"
+    ".diablet-term-tabs > header { background-color: #0d0d0c; border-bottom: 1px solid rgba(250,242,228,0.08); padding: 3px 6px 0 6px; }"
+    ".diablet-term-tabs > header > tabs > tab { background-color: #141312; color: #8f8982;"
+    "  border: 1px solid rgba(250,242,228,0.07); border-bottom: 2px solid transparent; border-radius: 7px 7px 0 0;"
+    "  margin: 0 3px 0 0; padding: 3px 10px; min-height: 26px; }"
+    ".diablet-term-tabs > header > tabs > tab:hover { color: #e2dfda; background-color: #1b1918; }"
+    ".diablet-term-tabs > header > tabs > tab:checked { color: #faf7f2; background-color: #211f1e; font-weight: 600;"
+    "  border-color: rgba(255,128,83,0.32); border-bottom: 2px solid #ff8053; }"
+    ".term-dot { color: #5c5752; font-size: 9px; padding-right: 2px; }"
+    ".diablet-term-tabs > header > tabs > tab:checked .term-dot { color: #ff8053; }"
     "entry { background-color: #111110; background-image: none; color: #faf7f2; caret-color: #ff8053;"
     "  border: 1px solid rgba(250,242,228,0.12); border-radius: 7px; box-shadow: none; padding: 3px 9px; min-height: 26px; }"
     "entry:focus { border-color: #ff8053; box-shadow: inset 0 0 0 1px rgba(255,128,83,0.25); }"
@@ -489,6 +500,11 @@ static void open_terminal(GtkButton *button, gpointer data) {
     gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(page), GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC);
     gtk_container_add(GTK_CONTAINER(page), GTK_WIDGET(term));
     GtkWidget *header = tab_header(gtk_label_new(preset[0]), GTK_WIDGET(term), G_CALLBACK(close_terminal));
+    GtkWidget *dot = gtk_label_new("●");
+    set_class(dot, "term-dot", TRUE);
+    gtk_box_pack_start(GTK_BOX(header), dot, FALSE, FALSE, 0);
+    gtk_box_reorder_child(GTK_BOX(header), dot, 0);
+    gtk_widget_show(dot);
     g_signal_connect(term, "child-exited", G_CALLBACK(child_exited), NULL);
     int i = gtk_notebook_append_page(term_tabs, page, header);
     gtk_widget_show_all(page);
@@ -532,7 +548,8 @@ static void show_preset_buttons(void) {
         char **preset = g_ptr_array_index(presets, i);
         g_autofree char *name = g_strconcat("+ ", preset[0], NULL);
         GtkWidget *b = gtk_button_new_with_label(name);
-        gtk_button_set_relief(GTK_BUTTON(b), GTK_RELIEF_NONE);
+        set_class(b, "preset-chip", TRUE);
+        gtk_widget_set_focus_on_click(b, FALSE);
         gtk_box_pack_start(preset_buttons, b, FALSE, FALSE, 0);
         g_signal_connect(b, "clicked", G_CALLBACK(open_terminal), preset);
     }
@@ -648,13 +665,16 @@ static void manage_presets(GtkButton *button, gpointer data) {
 static void terminal_panel(uintptr_t editor) {
     term_panel = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
     gtk_paned_pack2(vertical, term_panel, FALSE, FALSE);
-    GtkBox *bar = GTK_BOX(gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 3));
+    GtkBox *bar = GTK_BOX(gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 5));
     set_class(GTK_WIDGET(bar), "diablet-term-bar", TRUE);
     gtk_box_pack_start(GTK_BOX(term_panel), GTK_WIDGET(bar), FALSE, FALSE, 0);
+    GtkWidget *tag = gtk_label_new("NEW");
+    set_class(tag, "diablet-term-tag", TRUE);
+    gtk_box_pack_start(bar, tag, FALSE, FALSE, 0);
     GtkWidget *scroll = gtk_scrolled_window_new(NULL, NULL);
     gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(scroll), GTK_POLICY_AUTOMATIC, GTK_POLICY_NEVER);
     gtk_box_pack_start(bar, scroll, TRUE, TRUE, 0);
-    preset_buttons = GTK_BOX(gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 3));
+    preset_buttons = GTK_BOX(gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 5));
     gtk_container_add(GTK_CONTAINER(scroll), GTK_WIDGET(preset_buttons));
     show_preset_buttons();
     GtkWidget *manage = gtk_button_new_with_label("⚙");
@@ -663,6 +683,7 @@ static void terminal_panel(uintptr_t editor) {
     gtk_box_pack_end(bar, manage, FALSE, FALSE, 0);
     g_signal_connect(manage, "clicked", G_CALLBACK(manage_presets), (gpointer)editor);
     term_tabs = GTK_NOTEBOOK(gtk_notebook_new());
+    set_class(GTK_WIDGET(term_tabs), "diablet-term-tabs", TRUE);
     gtk_notebook_set_scrollable(term_tabs, TRUE);
     gtk_box_pack_start(GTK_BOX(term_panel), GTK_WIDGET(term_tabs), TRUE, TRUE, 0);
     gtk_widget_show_all(GTK_WIDGET(bar));
