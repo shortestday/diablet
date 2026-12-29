@@ -794,6 +794,7 @@ void desktop_run(char *url, char *start, uintptr_t toggle, uintptr_t editor, uin
     gtk_container_add(GTK_CONTAINER(scroll), bookmark_list);
     bookmark_popover = gtk_popover_new(NULL);
     gtk_container_add(GTK_CONTAINER(bookmark_popover), scroll);
+    gtk_widget_show(scroll);
     GtkWidget *menu = gtk_menu_button_new();
     gtk_button_set_label(GTK_BUTTON(menu), "▾");
     gtk_button_set_relief(GTK_BUTTON(menu), GTK_RELIEF_NONE);
