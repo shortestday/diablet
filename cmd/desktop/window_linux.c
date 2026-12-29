@@ -26,7 +26,6 @@ static GtkButton *star;
 static GtkWidget *browser_btn, *term_btn;
 static GtkWindow *main_win;
 static GtkHeaderBar *main_header;
-static int chat_unread;
 static uintptr_t bookmark_handle;
 
 static const char OBSIDIAN_CSS[] =
@@ -392,39 +391,12 @@ static gboolean chat_notify(WebKitWebView *view, WebKitNotification *notif, gpoi
     return TRUE;
 }
 
-static void chat_alert_ready(GObject *source, GAsyncResult *result, gpointer data) {
-    JSCValue *val = webkit_web_view_evaluate_javascript_finish(WEBKIT_WEB_VIEW(source), result, NULL);
-    if (!val) return;
-    g_autofree char *s = jsc_value_to_string(val);
-    g_object_unref(val);
-    if (s && g_str_equal(s, "1")) {
-        int n = GPOINTER_TO_INT(data);
-        g_autofree char *msg = n > 1 ? g_strdup_printf("%d turns completed", n) : g_strdup("Turn completed");
-        send_desktop_notify("Diablet", msg);
-    }
-}
-
-// WebKitGTK 4.1 does not emit WebKitWebView::show-notification for ServiceWorker
-// reg.showNotification(). Mirror Diablet's "(N) Diablet" title to the header bar
-// and emit a native D-Bus notification when unread count rises with Alerts enabled.
+// Mirror Diablet's "(N) Diablet" title into the window and header bar.
 static void chat_title_changed(WebKitWebView *view, GParamSpec *prop, gpointer data) {
     const char *title = webkit_web_view_get_title(view);
     if (!title || !*title) return;
     if (main_win) gtk_window_set_title(main_win, title);
     if (main_header) gtk_header_bar_set_title(main_header, title);
-    int n = 0;
-    if (title[0] == '(') {
-        char *end = NULL;
-        gint64 parsed = g_ascii_strtoll(title + 1, &end, 10);
-        if (end && *end == ')' && parsed > 0 && parsed < 10000) n = (int)parsed;
-    }
-    int prev = chat_unread;
-    chat_unread = n;
-    if (n > prev) {
-        webkit_web_view_evaluate_javascript(view,
-            "localStorage.getItem('diablet.alerts')==='1'?'1':'0'",
-            -1, NULL, NULL, NULL, chat_alert_ready, GINT_TO_POINTER(n));
-    }
 }
 
 static void enter_url(GtkEntry *entry, gpointer data) {
