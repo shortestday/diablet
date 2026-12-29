@@ -914,6 +914,16 @@ static GtkToggleButton *share_button(GtkHeaderBar *header, const char *label, ui
     return GTK_TOGGLE_BUTTON(b);
 }
 
+static void win_active_changed(GtkWindow *win, GParamSpec *prop, gpointer data) {
+    if (!chat_view) return;
+    gboolean focused = gtk_window_is_active(win);
+    webkit_web_view_evaluate_javascript(chat_view,
+        focused
+            ? "window.__diabletHidden=false;document.dispatchEvent(new Event('visibilitychange'));"
+            : "window.__diabletHidden=true;document.dispatchEvent(new Event('visibilitychange'));",
+        -1, NULL, NULL, NULL, NULL, NULL);
+}
+
 static void shutdown_ui(GtkWidget *win, gpointer data) {
     desktopToggle((uintptr_t)data, FALSE, FALSE);
     gtk_main_quit();
@@ -942,6 +952,7 @@ void desktop_run(char *url, char *start, uintptr_t toggle, uintptr_t editor, uin
     gtk_window_set_default_size(main_win, 1440, 900);
     g_signal_connect(win, "destroy", G_CALLBACK(shutdown_ui), (gpointer)toggle);
     g_signal_connect(win, "key-press-event", G_CALLBACK(key), NULL);
+    g_signal_connect(win, "notify::is-active", G_CALLBACK(win_active_changed), NULL);
 
     GtkHeaderBar *header = GTK_HEADER_BAR(gtk_header_bar_new());
     main_header = header;
@@ -974,6 +985,16 @@ void desktop_run(char *url, char *start, uintptr_t toggle, uintptr_t editor, uin
     g_signal_connect(left, "permission-request", G_CALLBACK(chat_permission), NULL);
     g_signal_connect(left, "show-notification", G_CALLBACK(chat_notify), NULL);
     g_signal_connect(left, "notify::title", G_CALLBACK(chat_title_changed), NULL);
+    // Wayland/GTK3 does not flip document.hidden on minimize or unfocus; mirror
+    // GtkWindow:is-active into document.hidden so background turn alerts fire.
+    WebKitUserScript *vis = webkit_user_script_new(
+        "try{window.__diabletHidden=false;"
+        "Object.defineProperty(document,'hidden',{configurable:true,get:()=>!!window.__diabletHidden});"
+        "Object.defineProperty(document,'visibilityState',{configurable:true,get:()=>window.__diabletHidden?'hidden':'visible'});"
+        "}catch(_){}",
+        WEBKIT_USER_CONTENT_INJECT_TOP_FRAME, WEBKIT_USER_SCRIPT_INJECT_AT_DOCUMENT_START, NULL, NULL);
+    webkit_user_content_manager_add_script(webkit_web_view_get_user_content_manager(chat_view), vis);
+    webkit_user_script_unref(vis);
     webkit_web_view_load_uri(WEBKIT_WEB_VIEW(left), url);
 
     panel = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
