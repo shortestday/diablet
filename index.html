@@ -7,6 +7,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <link rel="manifest" href="/manifest.json">
 <link rel="icon" type="image/svg+xml" href="/icon.svg">
+<link rel="apple-touch-icon" sizes="192x192" href="/icon-192.png">
 <title>Diablet</title>
 <style>
   :root {
@@ -2125,6 +2126,7 @@
     "Uploading file...": "Subiendo archivo…",
     "Failed to upload file": "No se pudo subir el archivo",
     "Upload error: ": "Error al subir: ",
+    "Shared content could not be loaded": "No se pudo cargar el contenido compartido",
     "No history in the active session to compact.": "No hay historial que compactar en la sesión activa.",
     "Compaction failed: ": "Error al compactar: ",
     "Compacting requires the current turn to finish.": "Para compactar hay que esperar a que termine el turno actual.",
@@ -3538,10 +3540,12 @@
     }
   });
   let requestedSession = new URLSearchParams(location.search).get("session");
+  let pendingShareId = new URLSearchParams(location.search).get("share");
+  if (pendingShareId !== null) history.replaceState(null, "", "/");
   navigator.serviceWorker?.addEventListener("message", event => {
     const id = event.data?.openSession;
     if (!id) return;
-    if (!appBootstrapped || !elAuthOverlay.classList.contains("hidden")) {
+    if (!appUnlocked()) {
       requestedSession = id;
       return;
     }
@@ -5359,7 +5363,7 @@
         renderEmptyState();
         updateContextIndicator(0);
         syncActiveSessionUI();
-        return;
+        return true;
       }
       const savedId = requestedSession || localStorage.getItem(LS_LAST_SESSION) || "";
       if (requestedSession) {
@@ -5369,6 +5373,7 @@
       const target = sessionsList.find(s => s.id === savedId) || sessionsList[0];
       await openSession(target.id);
       observeBackgroundSessions();
+      return activeSessionId === target.id;
     } catch (err) {
       console.error("Failed to load sessions:", err);
     }
@@ -8108,14 +8113,88 @@
     document.querySelector(".app").inert = false;
   }
 
+  function appUnlocked() {
+    return appBootstrapped && elAuthOverlay.classList.contains("hidden");
+  }
+
+  // The worker is the only producer. A readwrite transaction makes the handoff
+  // single-use even if two windows open the same share at once.
+  async function updatePendingShares(id) {
+    const db = await new Promise((resolve, reject) => {
+      const open = indexedDB.open("diablet-share-v1", 1);
+      open.onupgradeneeded = () => open.result.createObjectStore("pending", { keyPath: "id" });
+      open.onsuccess = () => resolve(open.result);
+      open.onerror = () => reject(open.error);
+    });
+    try {
+      return await new Promise((resolve, reject) => {
+        const tx = db.transaction("pending", "readwrite");
+        const store = tx.objectStore("pending");
+        let share;
+        tx.oncomplete = () => resolve(share);
+        tx.onabort = () => reject(tx.error);
+        if (id === null) {
+          store.clear(); // Explicit logout.
+          return;
+        }
+        const cutoff = Date.now() - 600000;
+        store.openCursor().onsuccess = event => {
+          const cursor = event.target.result;
+          if (!cursor || !appUnlocked()) return;
+          const fresh = cursor.value.createdAt >= cutoff;
+          if (cursor.key === id && fresh) share = cursor.value;
+          if (cursor.key === id || !fresh) cursor.delete();
+          cursor.continue();
+        };
+      });
+    } finally {
+      db.close();
+    }
+  }
+
+  async function consumePendingShare(id) {
+    try {
+      const share = await updatePendingShares(id);
+      if (!appUnlocked()) return;
+      pendingShareId = null;
+      if (!share) return;
+
+      const title = share.title?.trim() || "";
+      const text = share.text?.trim() || "";
+      const url = share.url?.trim() || "";
+      const parts = [];
+      if (title && !text.startsWith(title)) parts.push(title);
+      if (text) parts.push(text);
+      if (url && !parts.some(part => part.includes(url))) parts.push(url);
+
+      closeSidebarOnMobile();
+      if (isMobileViewport()) showCanvas(false);
+      if (parts.length) {
+        elPrompt.value += (elPrompt.value ? "\n\n" : "") + parts.join("\n");
+        elPrompt.dispatchEvent(new Event("input", { bubbles: true }));
+      }
+      elPrompt.focus();
+      if (share.files?.length) {
+        const files = share.files.map(item => new File([item.blob], item.name || "shared-file", {
+          type: item.type || item.blob?.type || "application/octet-stream"
+        }));
+        await uploadFiles(files);
+      }
+    } catch (_) {
+      alert(ui("Shared content could not be loaded"));
+    }
+  }
+
   async function bootstrapApp() {
     appBootstrapped = true;
     renderAlerts();
     await Promise.all([loadModels(), loadProjects()]);
-    await loadSessionsAndRestore();
+    const restored = await loadSessionsAndRestore();
+    if (!appUnlocked()) return;
     refreshScoutRuns();
     scheduleScoutPoll();
     elPrompt.focus();
+    if (restored && pendingShareId) await consumePendingShare(pendingShareId);
   }
 
   elAuthForm.addEventListener("submit", async (e) => {
@@ -8153,10 +8232,12 @@
 
   elBtnLockApp.addEventListener("click", async () => {
     if (anySessionRunning() || compactingSessions.size > 0) return;
-    try {
-      await rawFetch("/api/auth/logout", { method: "POST" });
-    } catch (_) {}
     appBootstrapped = false;
+    pendingShareId = null;
+    await Promise.allSettled([
+      rawFetch("/api/auth/logout", { method: "POST" }),
+      updatePendingShares(null)
+    ]);
     navigation++;
     drafts.clear();
     try {

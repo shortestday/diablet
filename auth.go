@@ -4,6 +4,7 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"crypto/subtle"
+	_ "embed"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -44,10 +45,16 @@ const diabletIconSVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512
   <path d="M386 178 C394 128 364 92 326 92 C348 118 348 148 328 176 Z" fill="url(#gEmber)"/>
   <!-- Terminal chevron > in warm ivory -->
   <path d="M148 228 L244 294 L148 360" fill="none" stroke="#f2ebe1" stroke-width="38" stroke-linecap="round" stroke-linejoin="round"/>
-  <!-- Cursor spark _ in ember -->
-  <line x1="268" y1="360" x2="366" y2="360" stroke="url(#gEmber)" stroke-width="38" stroke-linecap="round"/>
+  <!-- Cursor spark _ in ember (rect avoids degenerate 0-height objectBoundingBox gradient on horizontal line) -->
+  <rect x="249" y="341" width="136" height="38" rx="19" fill="url(#gEmber)"/>
 </svg>
 `
+
+//go:embed icons/icon-192.png
+var diabletIcon192 []byte
+
+//go:embed icons/icon-512.png
+var diabletIcon512 []byte
 
 const diabletManifestJSON = `{
   "name": "Diablet",
@@ -59,13 +66,29 @@ const diabletManifestJSON = `{
   "background_color": "#0c0e12",
   "theme_color": "#131720",
   "icons": [
-    {
-      "src": "/icon.svg",
-      "sizes": "any",
-      "type": "image/svg+xml",
-      "purpose": "any maskable"
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" },
+    { "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml" }
+  ],
+  "share_target": {
+    "action": "/share-target",
+    "method": "POST",
+    "enctype": "multipart/form-data",
+    "params": {
+      "title": "title",
+      "text": "text",
+      "url": "url",
+      "files": [{
+        "name": "files",
+        "accept": [
+          "image/*", "text/*", "application/pdf", "application/json", "audio/*",
+          ".md", ".txt", ".csv", ".log", ".json", ".yaml", ".yml",
+          ".pdf", ".png", ".jpg", ".jpeg", ".webp", ".gif"
+        ]
+      }]
     }
-  ]
+  }
 }
 `
 
@@ -91,15 +114,83 @@ self.addEventListener("notificationclick", event => {
   })());
 });
 
+async function storeShare(share) {
+  const db = await new Promise((resolve, reject) => {
+    const open = indexedDB.open("diablet-share-v1", 1);
+    open.onupgradeneeded = () => open.result.createObjectStore("pending", { keyPath: "id" });
+    open.onsuccess = () => resolve(open.result);
+    open.onerror = () => reject(open.error);
+  });
+  try {
+    await new Promise((resolve, reject) => {
+      const tx = db.transaction("pending", "readwrite");
+      tx.oncomplete = resolve;
+      tx.onabort = () => reject(tx.error);
+      const store = tx.objectStore("pending");
+      store.openCursor().onsuccess = event => {
+        const cursor = event.target.result;
+        if (!cursor) {
+          store.add(share);
+          return;
+        }
+        if (cursor.value.createdAt < share.createdAt - 600000) cursor.delete();
+        cursor.continue();
+      };
+    });
+  } finally {
+    db.close();
+  }
+}
+
+async function receiveShare(event) {
+  try {
+    // A cross-site form can navigate to our URL. Reject foreign and opaque
+    // origins before turning a navigation into a future authenticated upload.
+    const origin = event.request.headers.get("origin");
+    if ((origin !== null || event.request.mode === "navigate") && origin !== self.location.origin) {
+      return Response.redirect("/", 303);
+    }
+    const formData = await event.request.formData();
+    // Bound UTF-8 bytes without cutting a code point in half.
+    const encoder = new TextEncoder();
+    const buffer = new Uint8Array(64 * 1024);
+    function field(name) {
+      const value = formData.get(name);
+      if (typeof value !== "string") return "";
+      const trimmed = value.trim();
+      const { read } = encoder.encodeInto(trimmed, buffer);
+      return trimmed.slice(0, read).trimEnd();
+    }
+    const files = [];
+    let remaining = 50 * 1024 * 1024;
+    for (const blob of formData.getAll("files")) {
+      if (!(blob instanceof Blob) || !blob.size || blob.size > remaining) continue;
+      files.push({ name: blob.name || "shared-file", type: blob.type, blob });
+      remaining -= blob.size;
+      if (files.length === 10) break;
+    }
+    const id = crypto.randomUUID?.() || Array.from(crypto.getRandomValues(new Uint8Array(16)),
+      b => b.toString(16).padStart(2, "0")).join("");
+    await storeShare({
+      id, title: field("title"), text: field("text"), url: field("url"), files, createdAt: Date.now()
+    });
+    return Response.redirect("/?share=" + encodeURIComponent(id), 303);
+  } catch (_) {
+    return Response.redirect("/", 303);
+  }
+}
+
 self.addEventListener("fetch", (event) => {
   const req = event.request;
-  if (req.method !== "GET") return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
   if (url.pathname.startsWith("/api/") || url.pathname.startsWith("/preview/")) return;
   const accept = req.headers.get("accept") || "";
   if (accept.includes("text/event-stream")) return;
-  // Direct network pass-through (no aggressive caching on dynamic app)
+  if (req.method === "POST" && url.pathname === "/share-target") {
+    event.respondWith(receiveShare(event));
+  }
+  // Everything else passes through to the network without caching.
 });
 `
 
@@ -296,6 +387,31 @@ func (s *Server) handleIconSVG(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "image/svg+xml; charset=utf-8")
 	w.Header().Set("Cache-Control", "public, max-age=86400")
 	_, _ = io.WriteString(w, diabletIconSVG)
+}
+
+func handleIconPNG(data []byte) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		w.Header().Set("Content-Type", "image/png")
+		w.Header().Set("Cache-Control", "public, max-age=86400")
+		if r.Method == http.MethodGet {
+			_, _ = w.Write(data)
+		}
+	}
+}
+
+// Without an active service worker, discard the share without reading its body.
+func (s *Server) handleShareTarget(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	switch r.Method {
+	case http.MethodGet, http.MethodHead, http.MethodPost:
+		http.Redirect(w, r, "/", http.StatusSeeOther)
+	default:
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+	}
 }
 
 func (s *Server) handleManifestJSON(w http.ResponseWriter, r *http.Request) {
