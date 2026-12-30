@@ -394,9 +394,22 @@ static void init_chat_notifications(WebKitWebContext *ctx, gpointer data) {
 }
 
 static gboolean chat_permission(WebKitWebView *view, WebKitPermissionRequest *req, gpointer data) {
-    if (!WEBKIT_IS_NOTIFICATION_PERMISSION_REQUEST(req)) return FALSE;
-    webkit_permission_request_allow(req);
-    return TRUE;
+    if (WEBKIT_IS_NOTIFICATION_PERMISSION_REQUEST(req)) {
+        webkit_permission_request_allow(req);
+        return TRUE;
+    }
+    // Microphone dictation: allow audio only. Video capture (camera) is always denied.
+    if (WEBKIT_IS_USER_MEDIA_PERMISSION_REQUEST(req)) {
+        WebKitUserMediaPermissionRequest *media = WEBKIT_USER_MEDIA_PERMISSION_REQUEST(req);
+        if (webkit_user_media_permission_is_for_audio_device(media) &&
+            !webkit_user_media_permission_is_for_video_device(media)) {
+            webkit_permission_request_allow(req);
+        } else {
+            webkit_permission_request_deny(req);
+        }
+        return TRUE;
+    }
+    return FALSE;
 }
 
 static void send_desktop_notify(const char *title, const char *body) {
@@ -996,6 +1009,8 @@ void desktop_run(char *url, char *start, uintptr_t toggle, uintptr_t editor, uin
     GtkWidget *left = webkit_web_view_new_with_context(chat);
     chat_view = WEBKIT_WEB_VIEW(left);
     webkit_settings_set_enable_fullscreen(webkit_web_view_get_settings(WEBKIT_WEB_VIEW(left)), FALSE);
+    // Media stream (microphone dictation) only on the chat view, never on browser tabs.
+    webkit_settings_set_enable_media_stream(webkit_web_view_get_settings(WEBKIT_WEB_VIEW(left)), TRUE);
     set_bg(WEBKIT_WEB_VIEW(left), "#191817");
     gtk_paned_pack1(paned, left, TRUE, TRUE);
     g_signal_connect(left, "create", G_CALLBACK(chat_link), NULL);

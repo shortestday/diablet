@@ -341,6 +341,20 @@ func toPublicModel(m ModelProfile) PublicModelProfile {
 	}
 }
 
+// toPublicSTT nunca expone api_key; solo informa si existe una clave guardada.
+func toPublicSTT(c *STTConfig) PublicSTTConfig {
+	if c == nil {
+		return PublicSTTConfig{}
+	}
+	return PublicSTTConfig{
+		Configured: c.BaseURL != "" && c.Model != "",
+		BaseURL:    c.BaseURL,
+		Model:      c.Model,
+		Language:   c.Language,
+		HasAPIKey:  c.APIKey != "",
+	}
+}
+
 func (s *Server) publicInventoryLocked() (string, []PublicModelProfile, []string) {
 	out := make([]PublicModelProfile, 0, len(s.inventory.Models))
 	for _, m := range s.inventory.Models {
@@ -1261,6 +1275,7 @@ func (s *Server) handleModels(w http.ResponseWriter, r *http.Request) {
 		scoutProfID := s.inventory.ScoutProfileID
 		scoutMod := s.inventory.ScoutModel
 		scoutThink := normalizeThinkingLevel(s.inventory.ScoutThinkingLevel)
+		stt := toPublicSTT(s.inventory.STT)
 		s.modelsMu.RUnlock()
 		writeJSON(w, http.StatusOK, map[string]any{
 			"active_id":            activeID,
@@ -1269,6 +1284,7 @@ func (s *Server) handleModels(w http.ResponseWriter, r *http.Request) {
 			"scout_thinking_level": scoutThink,
 			"models":               models,
 			"favorites":            favs,
+			"stt":                  stt,
 		})
 
 	case http.MethodPost:

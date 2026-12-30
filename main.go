@@ -260,6 +260,24 @@ type PublicModelProfile struct {
 	DefaultThinkingLevel string            `json:"default_thinking_level,omitempty"`
 }
 
+// STTConfig es la configuración opcional BYO de voz a texto (OpenAI-compatible /audio/transcriptions).
+// La clave vive solo en MODELS_FILE (0600) y nunca viaja al navegador ni a bash.
+type STTConfig struct {
+	BaseURL  string `json:"base_url,omitempty"`
+	APIKey   string `json:"api_key,omitempty"`
+	Model    string `json:"model,omitempty"`
+	Language string `json:"language,omitempty"`
+}
+
+// PublicSTTConfig es la vista segura enviada al navegador (nunca expone api_key).
+type PublicSTTConfig struct {
+	Configured bool   `json:"configured"`
+	BaseURL    string `json:"base_url,omitempty"`
+	Model      string `json:"model,omitempty"`
+	Language   string `json:"language,omitempty"`
+	HasAPIKey  bool   `json:"has_api_key"`
+}
+
 // ModelsInventory stores the persistent provider/model inventory, active profile, and favorites.
 type ModelsInventory struct {
 	ActiveID           string         `json:"active_id"`
@@ -268,6 +286,7 @@ type ModelsInventory struct {
 	ScoutThinkingLevel string         `json:"scout_thinking_level,omitempty"`
 	Models             []ModelProfile `json:"models"`
 	Favorites          []string       `json:"favorites,omitempty"` // "<provider_id>::<model_id>" entries
+	STT                *STTConfig     `json:"stt,omitempty"`
 }
 
 // ProjectInfo describe un proyecto seleccionable (Workspace base o subcarpeta de PROJECTS_DIR).
@@ -2917,6 +2936,8 @@ func (srv *Server) routes() *http.ServeMux {
 	mux.HandleFunc("/api/models/scout", srv.requireAuth(srv.handleModelsScout))
 	mux.HandleFunc("/api/models/probe", srv.requireAuth(srv.handleModelsProbe))
 	mux.HandleFunc("/api/models/favorite", srv.requireAuth(srv.handleModelsFavorite))
+	mux.HandleFunc("/api/models/stt", srv.requireAuth(srv.handleModelsSTT))
+	mux.HandleFunc("/api/audio/transcriptions", srv.requireAuth(srv.handleAudioTranscriptions))
 	mux.HandleFunc("/api/models/", srv.requireAuth(srv.handleModelsByID))
 	mux.HandleFunc("/api/oauth/openai/start", srv.requireAuth(srv.handleOpenAIOAuthStart))
 	mux.HandleFunc("/api/oauth/openai/exchange", srv.requireAuth(srv.handleOpenAIOAuthExchange))

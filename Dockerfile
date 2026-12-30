@@ -2,7 +2,7 @@
 FROM golang:1.24-bookworm AS builder
 
 WORKDIR /src
-COPY go.mod bridge.go devices.go tasks.go transfer.go git.go main.go auth.go models.go responses.go oauth.go sessions.go media.go memory.go output.go resources.go storage.go turns.go scout.go tracer.go ./
+COPY go.mod audio.go bridge.go devices.go tasks.go transfer.go git.go main.go auth.go models.go responses.go oauth.go sessions.go media.go memory.go output.go resources.go storage.go turns.go scout.go tracer.go ./
 COPY internal/desktop ./internal/desktop
 COPY cmd/desktop-tab ./cmd/desktop-tab
 COPY cmd/desktop-term ./cmd/desktop-term
