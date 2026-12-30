@@ -6077,19 +6077,107 @@
     }
   }
 
+  function sttUseWavFallback() {
+    return typeof MediaRecorder === "undefined";
+  }
+
+  function sttEncodeWav(chunks, srcRate) {
+    let total = 0;
+    for (const c of chunks) total += c.length;
+    if (!total) return new Blob([], { type: "audio/wav" });
+    const merged = new Float32Array(total);
+    let offset = 0;
+    for (const c of chunks) { merged.set(c, offset); offset += c.length; }
+    const dstRate = srcRate > 16000 ? 16000 : Math.round(srcRate || 16000);
+    const ratio = srcRate / dstRate;
+    const outLen = Math.max(1, Math.floor(merged.length / ratio));
+    const buf = new ArrayBuffer(44 + outLen * 2);
+    const v = new DataView(buf);
+    const str = (pos, s) => { for (let i = 0; i < s.length; i++) v.setUint8(pos + i, s.charCodeAt(i)); };
+    str(0, "RIFF"); v.setUint32(4, 36 + outLen * 2, true); str(8, "WAVE");
+    str(12, "fmt "); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+    v.setUint32(24, dstRate, true); v.setUint32(28, dstRate * 2, true);
+    v.setUint16(32, 2, true); v.setUint16(34, 16, true);
+    str(36, "data"); v.setUint32(40, outLen * 2, true);
+    for (let i = 0; i < outLen; i++) {
+      const s = Math.max(-1, Math.min(1, merged[Math.min(merged.length - 1, Math.floor(i * ratio))]));
+      v.setInt16(44 + i * 2, s < 0 ? s * 0x8000 : s * 0x7fff, true);
+    }
+    return new Blob([buf], { type: "audio/wav" });
+  }
+
+  function sttStartWavRecorder(stream, ctx) {
+    if (ctx.state === "suspended") ctx.resume().catch(() => {});
+    const src = ctx.createMediaStreamSource(stream);
+    const proc = ctx.createScriptProcessor(4096, 1, 1);
+    const mute = ctx.createGain();
+    mute.gain.value = 0;
+    const pcm = [];
+    proc.onaudioprocess = (e) => {
+      const data = e.inputBuffer.getChannelData(0);
+      if (data && data.length) pcm.push(new Float32Array(data));
+    };
+    src.connect(proc);
+    proc.connect(mute);
+    mute.connect(ctx.destination);
+    const rec = {
+      state: "recording",
+      onstop: null,
+      onerror: null,
+      stop() {
+        if (rec.state === "inactive") return;
+        rec.state = "inactive";
+        const done = rec.onstop;
+        try { proc.onaudioprocess = null; src.disconnect(); proc.disconnect(); mute.disconnect(); } catch (_) {}
+        const rate = ctx.sampleRate || 16000;
+        try { ctx.close().catch(() => {}); } catch (_) {}
+        sttReleaseStream();
+        const blob = sttEncodeWav(pcm, rate);
+        pcm.length = 0;
+        if (done) done(blob);
+      }
+    };
+    return rec;
+  }
+
   async function sttStartRecording() {
-    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!navigator.mediaDevices?.getUserMedia || (typeof MediaRecorder === "undefined" && !AudioCtx)) {
       alert(ui("Microphone access denied or unavailable"));
       return;
     }
     // Claim the slot before awaiting the permission prompt: rapid clicks cannot spawn two recorders.
     sttBusy = true;
     renderSTT();
+    // Create AudioContext synchronously inside the click gesture so WebKit never suspends it.
+    let wavCtx = null;
+    const useWav = sttUseWavFallback() && Boolean(AudioCtx);
     try {
+      if (useWav) {
+        wavCtx = new AudioCtx();
+        if (wavCtx.state === "suspended") wavCtx.resume().catch(() => {});
+      }
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      sttStream = stream;
+      if (useWav && wavCtx) {
+        const wav = sttStartWavRecorder(stream, wavCtx);
+        wavCtx = null;
+        sttRecorder = wav;
+        wav.onstop = (blob) => {
+          sttResetState();
+          if (!blob || blob.size <= 44) {
+            alert(ui("Dictation error: ") + ui("Transcription returned empty text"));
+            return;
+          }
+          sttTranscribe(blob, "wav");
+        };
+        sttRecording = true;
+        sttBusy = false;
+        renderSTT();
+        return;
+      }
       const mime = sttPickMime();
       const recorder = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
-      sttStream = stream;
       sttRecorder = recorder;
       sttChunks = [];
       const ext = sttExtForMime(recorder.mimeType || mime);
@@ -6107,16 +6195,17 @@
         sttChunks = [];
         sttResetState();
         if (blob.size === 0) {
-          alert(ui("Dictation error: ") + ui("Transcription returned empty text"));
+          alert(ui("Dictation error: ") + ui("Transcription returned empty text") + " (0 B, " + (recorder.mimeType || mime || "default") + ")");
           return;
         }
         sttTranscribe(blob, ext);
       };
-      recorder.start();
+      recorder.start(250);
       sttRecording = true;
       sttBusy = false;
       renderSTT();
     } catch (err) {
+      if (wavCtx) try { wavCtx.close().catch(() => {}); } catch (_) {}
       sttStopRecorder();
       sttReleaseStream();
       sttResetState();
