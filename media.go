@@ -445,10 +445,14 @@ func isContextOverflowErr(err error) bool {
 	if !errors.As(err, &httpErr) {
 		return false
 	}
-	if httpErr.StatusCode != 400 && httpErr.StatusCode != 413 && httpErr.StatusCode != 422 && httpErr.StatusCode != 200 {
-		return false
+	switch httpErr.StatusCode {
+	case 200, 400, 413, 422, 500, 502:
+		return contextOverflowBody(httpErr.Body)
 	}
-	body := httpErr.Body
+	return false
+}
+
+func contextOverflowBody(body string) bool {
 	var payload struct {
 		Error struct {
 			Message string `json:"message"`

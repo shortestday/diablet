@@ -1716,6 +1716,8 @@
     "Jump to latest": "Ir al final",
     "Resume history with a fresh budget while keeping your draft": "Reanudar con los límites renovados y conservar el borrador",
     "Continue": "Continuar",
+    "Try again": "Reintentar",
+    "Last request failed. Retry resumes from saved history without repeating completed commands.": "Falló la última petición. Reintentar reanuda desde el historial guardado sin repetir los comandos ya completados.",
     "Withdraw": "Retirar",
     "Available commands": "Comandos disponibles",
     "Message for Diablet": "Mensaje para Diablet",
@@ -2183,8 +2185,7 @@
     "project not allowed": "Acceso al proyecto no permitido.",
     "wait for the active turn to finish before changing project or model": "Espera a que termine el turno antes de cambiar de proyecto o modelo.",
     "stop the active run before deleting this session": "Detén la ejecución activa antes de eliminar esta sesión.",
-    "No history to continue.": "No hay historial para continuar.",
-    "This pause is no longer available. Reload the session.": "La pausa ya no está disponible. Recarga la sesión.",
+    "This turn can no longer be resumed. Reload the session.": "Este turno ya no se puede reanudar. Recarga la sesión.",
     "This turn was already accepted. Reconnect via GET stream.": "El turno ya se aceptó. Vuelve a conectarte al flujo mediante GET.",
     "session not found": "No se encontró la sesión.",
     "session is empty; nothing to compact": "La sesión está vacía. No hay nada que compactar.",
@@ -3510,11 +3511,17 @@
     notice.textContent = missingModel ? ui("Provider unavailable. Choose another model to continue.")
       : shared ? ui("Another session is active in this directory. File changes may overlap.") : "";
     notice.hidden = !notice.textContent;
-    const pause = sessionsList.find(s => s.id === activeSessionId)?.pause;
-    elPauseBar.hidden = !pause || activeBusy;
-    elBtnContinue.disabled = activeBusy || missingModel || selectionPending || !pause;
-    if (pause) {
-      elPauseReason.textContent = ui("Paused · ") + noticeText(pause.pause_reason) + ui(". Continuing resets step limits.");
+    const session = sessionsList.find(s => s.id === activeSessionId);
+    const pause = session?.pause;
+    const resumeId = pause ? pause.run_id : session?.last_turn?.state === "error" && session.last_turn.id;
+    elPauseBar.hidden = activeBusy || !resumeId;
+    elBtnContinue.disabled = elPauseBar.hidden || missingModel || selectionPending;
+    if (!elPauseBar.hidden) {
+      elPauseReason.textContent = pause
+        ? ui("Paused · ") + noticeText(pause.pause_reason) + ui(". Continuing resets step limits.")
+        : ui("Last request failed. Retry resumes from saved history without repeating completed commands.");
+      withIcon(elBtnContinue, "play", pause ? ui("Continue") : ui("Try again"));
+      elBtnContinue.onclick = () => sendMessage(resumeId);
     }
     elModelSelect.disabled = activeBusy || selectionPending;
     const queueEligible = Boolean(activeSessionId) && activeBusy && !compactingThis;
@@ -7033,10 +7040,6 @@
     }
   }
 
-  elBtnContinue.addEventListener("click", () => {
-    const pause = sessionsList.find(s => s.id === activeSessionId)?.pause;
-    if (pause?.run_id) sendMessage(pause.run_id);
-  });
   elBtnSend.addEventListener("click", () => sendMessage());
   elBtnStop.addEventListener("click", triggerStop);
 

@@ -395,8 +395,12 @@ type turnStatus struct {
 	State string `json:"state"`
 }
 
-// Consumir la pausa y registrar su sucesor en la misma sustitución del índice.
+// Consume the previous continuation and record its successor in one index update.
 func (s *Server) setTurnStatus(id string, status *turnStatus, pause *TurnMeta) error {
+	var hash string
+	if pause != nil || status != nil && status.State == "error" {
+		hash = s.resumeHash(id)
+	}
 	s.sessionsMu.Lock()
 	defer s.sessionsMu.Unlock()
 	for i := range s.sessions.Sessions {
@@ -405,7 +409,7 @@ func (s *Server) setTurnStatus(id string, status *turnStatus, pause *TurnMeta) e
 			continue
 		}
 		prev := *meta
-		meta.LastTurn, meta.Pause = status, pause
+		meta.LastTurn, meta.Pause, meta.ResumeHash = status, pause, hash
 		if err := s.saveSessionsIndexLocked(); err != nil {
 			*meta = prev
 			return err
@@ -451,8 +455,18 @@ func retryDelay(err error, attempt int) (time.Duration, bool) {
 		if !temporaryStatus(apiErr.StatusCode) {
 			return 0, false
 		}
-		if apiErr.StatusCode == http.StatusTooManyRequests && strings.Contains(strings.ToLower(apiErr.Body), "subscription_sharing_usage_limit_exceeded") {
+		// A 503 can also wrap a permanent overflow, but shouldn't trigger automatic compaction.
+		if isContextOverflowErr(apiErr) || (apiErr.StatusCode == http.StatusServiceUnavailable && contextOverflowBody(apiErr.Body)) {
 			return 0, false
+		}
+		body := strings.ToLower(apiErr.Body)
+		for _, code := range []string{
+			"credit_balance_exhausted", "insufficient_quota", "insufficient_balance",
+			"billing_hard_limit_reached", "subscription_sharing_usage_limit_exceeded",
+		} {
+			if strings.Contains(body, code) {
+				return 0, false
+			}
 		}
 		if raw := apiErr.RetryAfter; raw != "" {
 			if seconds, err := strconv.ParseUint(raw, 10, 64); err == nil {

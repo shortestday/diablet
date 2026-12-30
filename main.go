@@ -285,6 +285,7 @@ type SessionMeta struct {
 
 	DeviceID      string      `json:"device_id,omitempty"`
 	LastTurn      *turnStatus `json:"last_turn,omitempty"`
+	ResumeHash    string      `json:"resume_hash,omitempty"`
 	Pause         *TurnMeta   `json:"pause,omitempty"`
 	ProviderID    string      `json:"provider_id,omitempty"`
 	Model         string      `json:"model,omitempty"`
@@ -2224,8 +2225,8 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusConflict, map[string]string{"error": "This turn was already accepted. Reconnect via GET stream."})
 		return
 	}
-	if continuing && (session.Pause == nil || session.Pause.RunID != req.ContinueFrom) {
-		writeJSON(w, http.StatusConflict, map[string]string{"error": "This pause is no longer available. Reload the session."})
+	if continuing && session.resumeID() != req.ContinueFrom {
+		writeJSON(w, http.StatusConflict, map[string]string{"error": "This turn can no longer be resumed. Reload the session."})
 		return
 	}
 	if req.PromptMode != "" || req.ThinkingLevel != "" || req.NoTrace != nil {
@@ -2284,16 +2285,11 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 	historyLen := 0
 	titleChanged := false
 	if continuing {
-		history, err := s.historySince(session.ID, 0)
+		historyLen, err = s.resumeHistoryLen(session)
 		if err != nil {
 			writeJSON(w, http.StatusConflict, map[string]string{"error": "Cannot continue: " + err.Error()})
 			return
 		}
-		if len(history) == 0 {
-			writeJSON(w, http.StatusConflict, map[string]string{"error": "No history to continue."})
-			return
-		}
-		historyLen = len(history)
 	} else {
 		userMsgIdx, err = s.appendSessionHistory(session.ID, HistoryMessage{Role: "user", Content: fullUserContent})
 		if err != nil {

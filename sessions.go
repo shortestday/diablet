@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -440,6 +441,7 @@ func (s *Server) recoverInterruptedLocked(meta *SessionMeta) error {
 			reason = "Server restarted. Some commands have unconfirmed results. Verify side effects before continuing"
 		}
 	}
+	meta.ResumeHash = s.resumeHash(meta.ID)
 	meta.LastTurn = &turnStatus{id, "interrupted"}
 	meta.Pause = &TurnMeta{RunID: id, PauseReason: reason, Model: meta.Model, ContextTokens: meta.ContextTokens}
 	return nil
@@ -545,6 +547,35 @@ func withJSONLIndices(msgs []HistoryMessage) []HistoryMessage {
 	return out
 }
 
+func (m SessionMeta) resumeID() string {
+	if m.Pause != nil {
+		return m.Pause.RunID
+	}
+	if m.LastTurn != nil && m.LastTurn.State == "error" {
+		return m.LastTurn.ID
+	}
+	return ""
+}
+
+// A fork may drop a partial batch. A continuation must never skip one:
+// commands with missing results may already have run.
+func completeHistoryLen(history []HistoryMessage) int {
+	i := len(history) - 1
+	results := make(map[string]bool)
+	for ; i >= 0 && history[i].Role == "tool"; i-- {
+		results[history[i].ToolCallID] = true
+	}
+	if i >= 0 && history[i].Role == "assistant" {
+		for _, call := range history[i].ToolCalls {
+			if call.ID == "" || !results[call.ID] {
+				return i
+			}
+			delete(results, call.ID)
+		}
+	}
+	return len(history)
+}
+
 func forkHistorySlice(history []HistoryMessage, upToIndex int) []HistoryMessage {
 	if upToIndex < 0 || len(history) == 0 {
 		return []HistoryMessage{}
@@ -558,35 +589,9 @@ func forkHistorySlice(history []HistoryMessage, upToIndex int) []HistoryMessage 
 	for end+1 < len(history) && history[end+1].Role == "tool" {
 		end++
 	}
-	// Garantizar que nunca quede un assistant con tool_calls huérfano sin sus respuestas tool.
-	lastNonTool := end
-	for lastNonTool >= 0 && history[lastNonTool].Role == "tool" {
-		lastNonTool--
-	}
-	if lastNonTool >= 0 && history[lastNonTool].Role == "assistant" && len(history[lastNonTool].ToolCalls) > 0 {
-		present := make(map[string]bool)
-		for k := lastNonTool + 1; k <= end; k++ {
-			if history[k].Role == "tool" && history[k].ToolCallID != "" {
-				present[history[k].ToolCallID] = true
-			}
-		}
-		complete := true
-		for _, tc := range history[lastNonTool].ToolCalls {
-			if !present[tc.ID] {
-				complete = false
-				break
-			}
-		}
-		if !complete {
-			end = lastNonTool - 1
-		}
-	}
-	if end < 0 {
-		return []HistoryMessage{}
-	}
-	out := make([]HistoryMessage, end+1)
-	for i := 0; i <= end; i++ {
-		m := history[i]
+	n := completeHistoryLen(history[:end+1])
+	out := make([]HistoryMessage, n)
+	for i, m := range history[:n] {
 		m.JSONLIndex = nil
 		out[i] = m
 	}
@@ -658,6 +663,40 @@ func (s *Server) historySince(id string, through int) ([]HistoryMessage, error) 
 	return meta.history.since(s.sessionFilePath(id), through)
 }
 
+// Detect direct edits, including same-size replacements, across restarts.
+// Only resumable turns need a fingerprint. Never follow editable symlinks.
+func (s *Server) resumeHash(id string) string {
+	f, err := os.Open(s.sessionFilePath(id))
+	if err != nil {
+		return ""
+	}
+	defer f.Close()
+	h := sha256.New()
+	if _, err := io.Copy(h, f); err != nil {
+		return ""
+	}
+	memory, _ := s.readEditable(id, 0)
+	h.Write([]byte{0})
+	h.Write(memory)
+	return fmt.Sprintf("%x", h.Sum(nil))
+}
+
+// A continuation is tied to the saved history, not to the selected model.
+func (s *Server) resumeHistoryLen(session SessionMeta) (int, error) {
+	history, err := s.historySince(session.ID, 0)
+	if err != nil {
+		return 0, err
+	}
+	if len(history) == 0 || completeHistoryLen(history) != len(history) ||
+		session.ResumeHash != "" && session.ResumeHash != s.resumeHash(session.ID) {
+		if err := s.setTurnStatus(session.ID, nil, nil); err != nil {
+			return 0, err
+		}
+		return 0, errors.New("history changed or incomplete tool batch")
+	}
+	return len(history), nil
+}
+
 func (s *Server) readSessionHistory(sessionID string) ([]HistoryMessage, error) {
 	meta, ok := s.getSessionMeta(sessionID)
 	if !ok {
@@ -683,8 +722,8 @@ func (s *Server) appendSessionHistory(sessionID string, msg HistoryMessage) (int
 	for i := range s.sessions.Sessions {
 		m := &s.sessions.Sessions[i]
 		if m.ID == sessionID {
-			if msg.Role == "user" || msg.Role == "compact" {
-				m.Pause = nil
+			if m.resumeID() != "" {
+				m.LastTurn, m.Pause, m.ResumeHash = nil, nil, ""
 			}
 			m.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
 			_ = s.saveSessionsIndexLocked()

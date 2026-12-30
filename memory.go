@@ -285,6 +285,10 @@ func (s *Server) syncMemory(id string, restore bool, st *turnStream) ([]HistoryM
 	}
 	if st != nil && change.Kind != "" {
 		st.emit("memory_change", change)
+	} else if restore || change.Kind == "edit" || change.Kind == "prune" {
+		if meta, ok := s.getSessionMeta(id); ok && meta.resumeID() != "" {
+			return next.Messages, s.setTurnStatus(id, nil, nil)
+		}
 	}
 	return next.Messages, nil
 }
