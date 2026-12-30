@@ -20,7 +20,7 @@ bookmarks, presets, or browser sessions.
 
 Options:
   --out PATH      Install binary to PATH (default: ~/.local/bin/diablet-desktop)
-  --no-launcher   Skip creating ~/.local/share/applications/diablet-desktop.desktop
+  --no-launcher   Skip installing the desktop launcher and icons
   -h, --help      Show this help
 EOF
 }
@@ -111,6 +111,15 @@ LAUNCHER_PATH=""
 if [ "$INSTALL_LAUNCHER" -eq 1 ] && [ -n "${HOME:-}" ]; then
   APP_DIR="$HOME/.local/share/applications"
   if mkdir -p "$APP_DIR" 2>/dev/null; then
+    ICON_DIR="$HOME/.local/share/icons/hicolor"
+    for size in 192 512; do
+      if [ -f "icons/icon-$size.png" ]; then
+        install -Dm644 "icons/icon-$size.png" "$ICON_DIR/${size}x${size}/apps/diablet-desktop.png"
+      fi
+    done
+    if command -v gtk-update-icon-cache >/dev/null 2>&1; then
+      gtk-update-icon-cache -q -t -f "$ICON_DIR" || true
+    fi
     LAUNCHER_PATH="$APP_DIR/diablet-desktop.desktop"
     # Escape backslashes and double quotes for freedesktop Exec quoting.
     EXEC_ESC="${OUT_ABS//\\/\\\\}"
@@ -119,6 +128,7 @@ if [ "$INSTALL_LAUNCHER" -eq 1 ] && [ -n "${HOME:-}" ]; then
 [Desktop Entry]
 Type=Application
 Name=Diablet Desktop
+Icon=diablet-desktop
 Comment=Native isolated browser and terminal client for Diablet
 Exec="${EXEC_ESC}"
 Terminal=false

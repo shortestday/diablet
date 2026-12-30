@@ -273,7 +273,8 @@
     .session-item-actions { position: absolute; right: 0; bottom: .1rem; pointer-events: none; }
     .session-item:is(:hover, :focus-within, .active) .session-item-actions { pointer-events: auto; }
     .session-item-main { min-height: calc(1.95rem + var(--small)); align-content: start; }
-    .session-item-main .session-item-meta { padding-right: calc(2 * var(--small)); }
+    .session-item:has(.session-act-btn:nth-child(3)) { --action-count: 3; }
+    .session-item-main .session-item-meta { padding-right: calc(var(--action-count, 2) * var(--small)); }
   }
   .session-act-btn { font-size: var(--fs-meta); }
   .session-act-btn.del:enabled:hover, .btn-danger:enabled:hover, .att-chip button:hover { color: var(--crimson); background: #ff83731a; }
@@ -1677,6 +1678,24 @@
   </div>
 </dialog>
 
+<dialog id="moveSessionDialog" class="native-dialog small" aria-labelledby="moveSessionTitle">
+  <div class="dialog-head"><h2 id="moveSessionTitle">Move session</h2></div>
+  <form class="dialog-body" id="moveSessionForm">
+    <div class="form-field">
+      <strong id="moveSessionName"></strong>
+      <label for="moveProjectSelect">Target project</label>
+      <select id="moveProjectSelect" required></select>
+    </div>
+    <div class="form-actions">
+      <span class="form-error" role="alert" id="moveSessionError"></span>
+      <div class="dialog-actions">
+        <button type="button" id="btnMoveSessionCancel">Cancel</button>
+        <button type="submit" class="btn-send">Move</button>
+      </div>
+    </div>
+  </form>
+</dialog>
+
 <!-- Delete / purge session dialog -->
 <dialog id="deleteSessionDialog" aria-label="Delete session" class="native-dialog small">
   <div class="dialog-head">
@@ -2038,6 +2057,11 @@
     "Unread": "Sin leer",
     "Queue {0} (paused)": "Cola {0} (en pausa)",
     "Queue {0}": "Cola {0}",
+    "Move to project": "Mover a otro proyecto",
+    "Move session": "Mover sesión",
+    "Target project": "Proyecto destino",
+    "Move": "Mover",
+    "Failed to move session: ": "No se pudo mover la sesión: ",
     "Rename session": "Renombrar sesión",
     "New session title:": "Nuevo título de la sesión:",
     "Failed to rename session: ": "No se pudo renombrar la sesión: ",
@@ -2423,6 +2447,8 @@
   const elBtnPromptNormal = document.getElementById("btnPromptNormal");
   const elBtnPromptIntense = document.getElementById("btnPromptIntense");
   const elBtnNoTrace = document.getElementById("btnNoTrace");
+  const elMoveSessionDialog = document.getElementById("moveSessionDialog");
+  const elMoveProjectSelect = document.getElementById("moveProjectSelect");
   const elDeleteSessionDialog = document.getElementById("deleteSessionDialog");
   const elDeleteSessionForm = document.getElementById("deleteSessionForm");
   const elDeleteSessionName = document.getElementById("deleteSessionName");
@@ -3697,12 +3723,14 @@
   // Only emit our own markup. Model output is always escaped,
   // including incomplete SSE fragments and link attributes.
   function inlineMarkdown(text) {
-    const tokens = /`([^`\n]+)`|\*\*([^*\n]+)\*\*|https?:\/\/[^\s<>"'`]+/g;
+    // Match whole Markdown links before bare URLs. A preview must start a path,
+    // not be a suffix of another path or a protocol-relative URL.
+    const tokens = /`([^`\n]+)`|\*\*([^*\n]+)\*\*|\[([^\[\]\n]*)\]\(((?:[^\s()]|\([^\s()]*\))+)\)|https?:\/\/[^\s<>"'`]+|(?<=^|[\s("'\[<])\/preview\/\d+\/[^\s<>"'`]*/g;
     let html = "";
     let start = 0;
     for (const match of text.matchAll(tokens)) {
       html += escapeHTML(text.slice(start, match.index));
-      const [raw, code, bold] = match;
+      const [raw, code, bold, label, href] = match;
       if (code !== undefined) {
         // Local URLs inside inline code also keep "Open in canvas".
         const content = /^https?:\/\/[^\s<>"']+$/.test(code) ? inlineMarkdown(code) : escapeHTML(code);
@@ -3710,13 +3738,22 @@
       } else if (bold !== undefined) {
         html += "<strong>" + inlineMarkdown(bold) + "</strong>";
       } else {
-        const url = raw.replace(/[.,;:!?)]+$/, "");
+        const url = href ?? raw.replace(/[.,;:!?)\]}]+$/, "");
         const safe = escapeHTML(url);
-        html += `<a href="${safe}" target="_blank" rel="noopener noreferrer">${safe}</a>`;
-        if (miniappURL(url)) {
-          html += `<button type="button" class="open-canvas-btn" data-canvas-url="${safe}">${icon("canvas")}${ui("Open in canvas")}</button>`;
+        const caption = escapeHTML(label || url);
+        const local = miniappURL(url);
+        const http = /^https?:\/\//.test(url);
+        // Bare HTTP URLs keep their original link alongside the Canvas action.
+        if (http && !(local && href)) {
+          html += `<a href="${safe}" target="_blank" rel="noopener noreferrer">${caption}</a>`;
         }
-        html += escapeHTML(raw.slice(url.length));
+        if (local) {
+          const text = http && !href ? `<span>${ui("Open in canvas")}</span>` : caption;
+          html += `<button type="button" class="open-canvas-btn" data-canvas-url="${safe}">${icon("canvas")}${text}</button>`;
+        } else if (!http) {
+          html += escapeHTML(href ? raw : url);
+        }
+        if (!href) html += escapeHTML(raw.slice(url.length));
       }
       start = match.index + raw.length;
     }
@@ -3786,7 +3823,7 @@
 
   function renderMarkdown(rawText) {
     const text = String(rawText || "").replace(/\r\n?/g, "\n");
-    const fences = /```([a-zA-Z0-9_-]*)\n?([\s\S]*?)```/g;
+    const fences = /```([a-zA-Z0-9_-]*)\n?([\s\S]*?)(?:```|$)/g;
     let html = "";
     let start = 0;
     for (const match of text.matchAll(fences)) {
@@ -4008,6 +4045,7 @@
     btnCopyReply.hidden = true;
 
     const btnWorktree = btnForkTurn.cloneNode(false);
+    btnWorktree.classList.add("worktree-btn");
     withIcon(btnWorktree, "folder", "Worktree");
     liveLabel(btnWorktree, () => { btnWorktree.title = ui("Fork into a new directory from HEAD"); });
     btnWorktree.onclick = () => {
@@ -4332,8 +4370,9 @@
   elMessages.addEventListener("click", (e) => {
     const canvasBtn = e.target.closest(".open-canvas-btn");
     if (canvasBtn) {
-      const url = canvasBtn.getAttribute("data-canvas-url");
-      if (url) {
+      e.preventDefault();
+      const url = canvasBtn.dataset.canvasUrl;
+      if (miniappURL(url)) {
         showCanvas(true);
         loadCanvasURL(url);
       }
@@ -4464,6 +4503,7 @@
     const runningThis = isSessionRunning(s.id) || isSessionCompacting(s.id);
     const qLen = queueFor(s.id).length;
     const item = document.createElement("div");
+    item.dataset.sessionId = s.id;
     item.className = "session-item" + (s.id === activeSessionId ? " active" : "") + (runningThis ? " running" : "");
 
     const main = document.createElement("button");
@@ -4578,6 +4618,15 @@
       openDeleteSessionDialog(s, displayTitle);
     });
 
+    if (projectsList.length > 1 && !runningThis) {
+      const btnMove = document.createElement("button");
+      btnMove.type = "button";
+      btnMove.className = "session-act-btn";
+      withIcon(btnMove, "folder");
+      btnMove.title = ui("Move to project");
+      btnMove.addEventListener("click", () => openMoveSessionDialog(s, displayTitle));
+      acts.appendChild(btnMove);
+    }
     acts.appendChild(btnRename);
     acts.appendChild(btnDel);
 
@@ -6271,6 +6320,61 @@
         }
       }
     } catch (_) {}
+  }
+
+  const btnMoveCancel = document.getElementById("btnMoveSessionCancel");
+  btnMoveCancel.onclick = () => elMoveSessionDialog.close();
+  elMoveSessionDialog.oncancel = e => {
+    if (elMoveProjectSelect.disabled) e.preventDefault();
+  };
+
+  function openMoveSessionDialog(s, displayTitle) {
+    if (isSessionRunning(s.id) || isSessionCompacting(s.id)) return;
+    document.getElementById("moveSessionName").textContent = displayTitle;
+    const error = document.getElementById("moveSessionError");
+    error.textContent = "";
+    elMoveProjectSelect.replaceChildren(...projectsList.map(p => new Option(projectDisplayName(p.id), p.id)));
+    elMoveProjectSelect.value = s.project_id;
+    const form = document.getElementById("moveSessionForm");
+    const submit = form.querySelector("[type=submit]");
+    submit.disabled = true;
+    elMoveProjectSelect.onchange = () => { submit.disabled = elMoveProjectSelect.value === s.project_id; };
+    form.onsubmit = async (e) => {
+      e.preventDefault();
+      const projectId = elMoveProjectSelect.value;
+      if (!projectId || submit.disabled) return;
+      error.textContent = "";
+      submit.disabled = btnMoveCancel.disabled = elMoveProjectSelect.disabled = true;
+      try {
+        const resp = await fetch("/api/sessions/" + encodeURIComponent(s.id), {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ project_id: projectId })
+        });
+        const data = await resp.json();
+        if (!resp.ok) throw new Error(noticeText(data.error) || "HTTP " + resp.status);
+        elMoveSessionDialog.close();
+        sessionsList = data.sessions;
+        const target = data.session.project_id;
+        collapsedProjects.delete(target);
+        saveCollapsedProjects();
+        if (s.id === activeSessionId) {
+          activeProjectId = target;
+          renderProjectsSelect();
+          if (elMessages.querySelector(".empty-state")) renderEmptyState();
+          const git = projectsList.some(p => p.id === activeProjectId && p.git_branch);
+          for (const btn of elMessages.querySelectorAll("[data-jsonl-index] .worktree-btn")) btn.hidden = !git;
+          syncActiveSessionUI();
+        }
+        renderSessionsList();
+        elSessionsList.querySelector(`[data-session-id="${CSS.escape(s.id)}"]`)?.scrollIntoView({ block: "nearest" });
+      } catch (err) {
+        error.textContent = ui("Failed to move session: ") + err.message;
+      } finally {
+        submit.disabled = btnMoveCancel.disabled = elMoveProjectSelect.disabled = false;
+      }
+    };
+    elMoveSessionDialog.showModal();
   }
 
   function updateDeleteConfirmLabel() {
@@ -8096,6 +8200,7 @@
     if (resourceDialog.open) resourceDialog.close();
     if (elModelsDialog.open) elModelsDialog.close();
     if (elNewProjectDialog.open) elNewProjectDialog.close();
+    if (elMoveSessionDialog.open) elMoveSessionDialog.close();
     if (elImageLightbox.open) elImageLightbox.close();
     closeCanvas();
     elBtnAuthLogin.textContent = ui("Unlock");
@@ -8337,10 +8442,8 @@
       if (elMessages.querySelector(".empty-state")) renderEmptyState();
       for (const root of [elMessages, ...Array.from(activeStreams.values(), s => s.fragment)]) {
         if (!root) continue;
-        for (const btn of root.querySelectorAll(".code-copy, .open-canvas-btn")) {
-          if (btn.classList.contains("code-copy")) withIcon(btn, "copy", ui("Copy"));
-          else withIcon(btn, "canvas", ui("Open in canvas"));
-        }
+        for (const btn of root.querySelectorAll(".code-copy")) withIcon(btn, "copy", ui("Copy"));
+        for (const label of root.querySelectorAll(".open-canvas-btn > span")) label.textContent = ui("Open in canvas");
         for (const node of root.querySelectorAll("[data-ui-label]")) node.refreshLabel?.();
       }
       autoResizeTextarea();

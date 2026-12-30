@@ -346,9 +346,31 @@ func TestDeviceScopeAfterOperatorChangesProject(t *testing.T) {
 	_, key := f.issue("chat")
 	token := "Bearer " + key
 	sid := f.session(token)
-	testProject(t, f.s)
-	f.request("PATCH", "/api/sessions/"+sid, f.admin, map[string]string{"project_id": "demo"}, 200)
-	f.request("GET", "/api/sessions/"+sid, token, nil, 404)
+	dir := testProject(t, f.s)
+	path := "/api/sessions/" + sid
+	move := map[string]string{"project_id": "demo"}
+	f.request("PATCH", path, token, move, 403)
+	_, run, err := f.s.startRun(sid, f.s.cfg.WorkspaceAbs, ModelProfile{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.request("PATCH", path, f.admin, move, 409)
+	f.s.finishRun(run)
+	if m, _ := f.s.getSessionMeta(sid); m.ProjectID != "workspace" || m.ProjectPath != f.s.cfg.WorkspaceAbs {
+		t.Fatal("rejected move changed the session project")
+	}
+
+	f.request("PATCH", path, f.admin, move, 200)
+	reloaded := newServer(f.s.cfg)
+	if err := reloaded.initSessions(); err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range []*Server{f.s, reloaded} {
+		if m, _ := s.getSessionMeta(sid); m.ProjectID != "demo" || m.ProjectPath != dir {
+			t.Fatalf("moved session project = %q, path = %q", m.ProjectID, m.ProjectPath)
+		}
+	}
+	f.request("GET", path, token, nil, 404)
 	f.request("POST", "/api/chat", token, chatRequest{SessionID: sid, Message: "texto"}, 404)
 }
 

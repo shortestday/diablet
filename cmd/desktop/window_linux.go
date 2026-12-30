@@ -14,7 +14,8 @@ void desktop_clear_presets(void);
 void desktop_bookmark(char **bm);
 void desktop_clear_bookmarks(void);
 void desktop_show_bookmarks(void);
-void desktop_run(char *url, char *start, uintptr_t toggle, uintptr_t editor, uintptr_t bookmarks);
+void desktop_run(char *url, char *start, uintptr_t toggle, uintptr_t editor, uintptr_t bookmarks,
+                 const void *icon, size_t icon_len);
 void desktop_queue(uintptr_t job);
 int desktop_read(uintptr_t job, GCancellable *cancel, const char *want, const char *url,
                  const char *dom_engine_js, const char *json);
@@ -38,6 +39,9 @@ import (
 
 //go:embed dom_engine.js
 var domEngine string
+
+//go:embed icon.png
+var appIconPNG []byte
 
 // Keep main on the process startup thread, including the first GTK call.
 func init() { runtime.LockOSThread() }
@@ -140,7 +144,8 @@ func (gtkWindow) run(cfg config, path string, toggle func(bool, bool, bool)) {
 	defer C.free(unsafe.Pointer(start))
 	h := cgo.NewHandle(toggle)
 	defer h.Delete()
-	C.desktop_run(url, start, C.uintptr_t(h), C.uintptr_t(editor), C.uintptr_t(bookmarks))
+	C.desktop_run(url, start, C.uintptr_t(h), C.uintptr_t(editor), C.uintptr_t(bookmarks),
+		unsafe.Pointer(unsafe.SliceData(appIconPNG)), C.size_t(len(appIconPNG)))
 }
 
 //export desktopToggle

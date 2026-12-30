@@ -110,6 +110,7 @@ static void apply_theme(void) {
 }
 
 int desktop_init(void) {
+    g_set_prgname("diablet-desktop");
     int ok = gtk_init_check(NULL, NULL);
     if (ok) apply_theme();
     return ok;
@@ -974,9 +975,26 @@ static GtkWidget *header_button(GtkHeaderBar *header, const char *label, GCallba
     return b;
 }
 
-void desktop_run(char *url, char *start, uintptr_t toggle, uintptr_t editor, uintptr_t bookmarks_editor) {
+static void set_window_icon(GtkWidget *win, const void *data, size_t len) {
+    GdkPixbufLoader *loader = gdk_pixbuf_loader_new_with_type("png", NULL);
+    if (!loader) return;
+    gboolean written = gdk_pixbuf_loader_write(loader, data, len, NULL);
+    if (gdk_pixbuf_loader_close(loader, NULL) && written) {
+        // Borrowed from loader; both GTK setters take their own reference.
+        GdkPixbuf *pix = gdk_pixbuf_loader_get_pixbuf(loader);
+        if (pix) {
+            gtk_window_set_default_icon(pix);
+            gtk_window_set_icon(GTK_WINDOW(win), pix);
+        }
+    }
+    g_object_unref(loader);
+}
+
+void desktop_run(char *url, char *start, uintptr_t toggle, uintptr_t editor, uintptr_t bookmarks_editor,
+                 const void *icon, size_t icon_len) {
     GtkWidget *win = gtk_window_new(GTK_WINDOW_TOPLEVEL);
     main_win = GTK_WINDOW(win);
+    set_window_icon(win, icon, icon_len);
     gtk_window_set_title(main_win, "Diablet");
     gtk_window_set_default_size(main_win, 1440, 900);
     g_signal_connect(win, "destroy", G_CALLBACK(shutdown_ui), (gpointer)toggle);
