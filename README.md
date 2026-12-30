@@ -61,20 +61,26 @@ Open the **Local URL** printed by `./install.sh` (typically `http://127.0.0.1:80
 >   docker exec diablet cat /config/auth.token
 > ```
 
-### Updating
+### Updating & Host CLI
 
-Updates are always explicit (no background auto-updater) and preserve `.env`, `config/` (master key, models, OAuth), `workspace/` (sessions, `.toolbox/`, `work/`), `projects/`, and `docker-compose.override.yml`:
+`./install.sh` symlinks `~/.local/bin/diablet` (pointing to `./scripts/diablet`, no `sudo`) so you can manage Diablet from any directory. Updates are always explicit (no background auto-updater) and preserve `.env`, `config/` (master key, models, OAuth), `workspace/` (sessions, `.toolbox/`, `work/`), `projects/`, and `docker-compose.override.yml`:
 
 ```bash
 # Pull latest main, save :rollback images, rebuild, and verify isolation (9/9)
-./update.sh
+diablet update          # equivalent to ./update.sh
 
-# Or pin a specific release tag, or rebuild the optional Linux desktop client too
-./update.sh --tag v2.1.0
-./update.sh --desktop
+# Pin a specific release tag, or rebuild the optional Linux desktop client too
+diablet update --tag v2.1.0
+diablet update --desktop
 
 # Restore the previous Docker image(s) if anything goes wrong
-./update.sh --rollback
+diablet rollback        # equivalent to ./update.sh --rollback
+
+# Day-to-day helpers
+diablet key             # print master key
+diablet verify          # run 9-check isolation audit
+diablet status          # docker compose ps
+diablet logs            # follow container logs
 ```
 
 ---

@@ -1,0 +1,80 @@
+#!/usr/bin/env bash
+# Host CLI wrapper for Diablet (symlinked at ~/.local/bin/diablet by ./install.sh).
+set -euo pipefail
+
+resolve_self() {
+  local src="${BASH_SOURCE[0]}"
+  if command -v readlink >/dev/null 2>&1; then
+    readlink -f "$src" 2>/dev/null && return 0
+  fi
+  if command -v python3 >/dev/null 2>&1; then
+    python3 -I -c 'import os, sys; print(os.path.realpath(sys.argv[1]))' "$src" && return 0
+  fi
+  echo "$src"
+}
+
+SELF_PATH="$(resolve_self)"
+ROOT_DIR="$(cd "$(dirname "$SELF_PATH")/.." && pwd -P)"
+
+usage() {
+  cat <<'EOF'
+Usage: diablet <command> [args...]
+
+Commands:
+  install [opts]    Run ./install.sh (setup .env, dirs, build, and start)
+  update [opts]     Run ./update.sh (git pull, :rollback tag, rebuild, verify)
+  rollback          Restore the previous :rollback Docker image(s) and verify
+  key               Print the current master key from /config/auth.token
+  verify            Run ./scripts/verify_isolation.sh (9-check isolation audit)
+  status            Show container status (docker compose ps)
+  logs [args...]    Show container logs (default: -f --tail 100)
+  help              Show this help
+EOF
+}
+
+cmd="${1:-help}"
+if [ $# -gt 0 ]; then
+  shift
+fi
+
+case "$cmd" in
+  install)
+    exec "$ROOT_DIR/install.sh" "$@"
+    ;;
+  update)
+    exec "$ROOT_DIR/update.sh" "$@"
+    ;;
+  rollback)
+    exec "$ROOT_DIR/update.sh" --rollback "$@"
+    ;;
+  key)
+    if [ $# -ne 0 ]; then
+      echo "Usage: diablet key" >&2
+      exit 1
+    fi
+    exec docker exec diablet cat /config/auth.token
+    ;;
+  verify)
+    exec "$ROOT_DIR/scripts/verify_isolation.sh" "$@"
+    ;;
+  status)
+    cd "$ROOT_DIR"
+    exec docker compose ps "$@"
+    ;;
+  logs)
+    cd "$ROOT_DIR"
+    if [ $# -eq 0 ]; then
+      exec docker compose logs -f --tail 100
+    fi
+    exec docker compose logs "$@"
+    ;;
+  help|-h|--help)
+    usage
+    exit 0
+    ;;
+  *)
+    echo "Unknown command: $cmd" >&2
+    usage >&2
+    exit 1
+    ;;
+esac

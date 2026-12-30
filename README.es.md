@@ -62,20 +62,26 @@ Abre la **Local URL** que muestra `./install.sh` (normalmente `http://127.0.0.1:
 >   docker exec diablet cat /config/auth.token
 > ```
 
-### Actualización
+### Actualización y CLI del anfitrión
 
-Las actualizaciones son siempre explícitas (sin *auto-updater* en segundo plano) y conservan intactos `.env`, `config/` (clave maestra, modelos, OAuth), `workspace/` (sesiones, `.toolbox/`, `work/`), `projects/` y `docker-compose.override.yml`:
+`./install.sh` crea el enlace `~/.local/bin/diablet` (apuntando a `./scripts/diablet`, sin `sudo`) para gestionar Diablet desde cualquier carpeta. Las actualizaciones son siempre explícitas (sin *auto-updater* en segundo plano) y conservan intactos `.env`, `config/` (clave maestra, modelos, OAuth), `workspace/` (sesiones, `.toolbox/`, `work/`), `projects/` y `docker-compose.override.yml`:
 
 ```bash
 # Traer los últimos cambios, guardar imágenes :rollback, reconstruir y verificar aislamiento (9/9)
-./update.sh
+diablet update          # equivalente a ./update.sh
 
-# O fijar un tag concreto, o recompilar también el cliente nativo de escritorio Linux
-./update.sh --tag v2.1.0
-./update.sh --desktop
+# Fijar un tag concreto, o recompilar también el cliente nativo de escritorio Linux
+diablet update --tag v2.1.0
+diablet update --desktop
 
 # Volver a la imagen Docker anterior si algo falla
-./update.sh --rollback
+diablet rollback        # equivalente a ./update.sh --rollback
+
+# Atajos del día a día
+diablet key             # mostrar clave maestra
+diablet verify          # auditoría de aislamiento (9 checks)
+diablet status          # docker compose ps
+diablet logs            # seguir logs de contenedores
 ```
 
 ---

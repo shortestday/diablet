@@ -275,6 +275,19 @@ finally:
 PY
 fi
 
+CLI_LINK_NOTE=""
+if [ -n "${HOME:-}" ] && [ -x "$ROOT_DIR/scripts/diablet" ]; then
+  if mkdir -p "$HOME/.local/bin" 2>/dev/null; then
+    CLI_LINK="$HOME/.local/bin/diablet"
+    if [ ! -e "$CLI_LINK" ] && [ ! -L "$CLI_LINK" ]; then
+      ln -s "$ROOT_DIR/scripts/diablet" "$CLI_LINK"
+      CLI_LINK_NOTE="$CLI_LINK"
+    elif [ -L "$CLI_LINK" ] && [ "$(readlink "$CLI_LINK" 2>/dev/null || true)" = "$ROOT_DIR/scripts/diablet" ]; then
+      CLI_LINK_NOTE="$CLI_LINK"
+    fi
+  fi
+fi
+
 if [ "$START_STACK" -eq 0 ]; then
   echo "[install] Preparation complete (--no-start). Run 'docker compose up --build -d' when ready."
   exit 0
@@ -300,15 +313,30 @@ if command -v curl >/dev/null 2>&1; then
 fi
 
 MASTER_KEY="$(docker exec diablet cat /config/auth.token 2>/dev/null || true)"
+CLI_CMD="diablet"
+CLI_HINT=""
+if [ -n "$CLI_LINK_NOTE" ]; then
+  case ":${PATH:-}:" in
+    *":$HOME/.local/bin:"*) CLI_HINT="  CLI:        ${CLI_LINK_NOTE} (update | rollback | key | verify | status | logs)" ;;
+    *)
+      CLI_CMD="./scripts/diablet"
+      CLI_HINT="  CLI:        ${CLI_LINK_NOTE} (add ~/.local/bin to PATH to run 'diablet' from anywhere)"
+      ;;
+  esac
+else
+  CLI_CMD="./scripts/diablet"
+  CLI_HINT="  CLI:        ./scripts/diablet (update | rollback | key | verify | status | logs)"
+fi
 
 cat <<EOF
 
 Diablet is running!
 
   Local URL:  http://127.0.0.1:${PORT_VAL}
-  Master key: ${MASTER_KEY:-"(read with: docker exec diablet cat /config/auth.token)"}
+  Master key: ${MASTER_KEY:-"(read with: ${CLI_CMD} key)"}
               (never expires; unlocks the web UI & optional diablet-desktop client;
-               re-read anytime with: docker exec diablet cat /config/auth.token)
+               re-read anytime with: ${CLI_CMD} key)
+${CLI_HINT}
 
 Next steps:
   1. Open http://127.0.0.1:${PORT_VAL} and unlock with the master key above
@@ -316,6 +344,7 @@ Next steps:
   2. Click the gear icon (Models) to add your API provider (OpenAI, OpenRouter,
      Z.ai, Ollama, llama-server, Tintero, vLLM, etc.) or connect Sign in with ChatGPT.
   3. Optional Linux desktop client:  see cmd/desktop/README.md
-  4. Optional isolation audit:       ./scripts/verify_isolation.sh
-  5. Optional Tailscale HTTPS:       tailscale serve --bg http://127.0.0.1:${PORT_VAL}
+  4. Update anytime:                 ${CLI_CMD} update
+  5. Optional isolation audit:       ${CLI_CMD} verify
+  6. Optional Tailscale HTTPS:       tailscale serve --bg http://127.0.0.1:${PORT_VAL}
 EOF
