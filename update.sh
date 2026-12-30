@@ -9,7 +9,7 @@ TARGET_TAG=""
 DO_PULL=1
 DO_ROLLBACK=0
 DO_DESKTOP=0
-DESKTOP_OUT="./diablet-desktop"
+DESKTOP_OUT=""
 RUN_VERIFY=1
 
 usage() {
@@ -24,7 +24,7 @@ rebuilding and runs ./scripts/verify_isolation.sh afterward.
 Options:
   --tag <vX.Y.Z>      Fetch tags and switch to a specific release tag
   --no-pull           Skip git pull/checkout and rebuild the current checkout
-  --desktop           Also rebuild the optional native Linux client (./diablet-desktop)
+  --desktop           Also rebuild the optional native Linux client (via ./install-desktop.sh)
   --desktop-out PATH  Output path for --desktop (implies --desktop)
   --rollback          Restore the previous :rollback Docker image(s) and verify
   --skip-verify       Skip ./scripts/verify_isolation.sh after restart
@@ -212,12 +212,13 @@ wait_ready "$PORT_VAL"
 run_isolation_check
 
 if [ "$DO_DESKTOP" -eq 1 ]; then
-  need_cmd go
-  echo "[update] Building native Linux desktop client -> ${DESKTOP_OUT}..."
-  go build -o "$DESKTOP_OUT" ./cmd/desktop
-  echo "[update] Built ${DESKTOP_OUT}. Restart it if it is currently running."
-elif [ -f ./diablet-desktop ]; then
-  echo "[update] Note: ./diablet-desktop exists locally; rebuild it with './update.sh --no-pull --desktop' if you use the desktop client."
+  if [ -n "$DESKTOP_OUT" ]; then
+    "$ROOT_DIR/install-desktop.sh" --out "$DESKTOP_OUT"
+  else
+    "$ROOT_DIR/install-desktop.sh"
+  fi
+elif [ -f "${HOME:-}/.local/bin/diablet-desktop" ] || [ -f ./diablet-desktop ]; then
+  echo "[update] Note: diablet-desktop is installed locally; rebuild it with './install-desktop.sh' or 'diablet update --desktop'."
 fi
 
 echo "[update] Update complete! Roll back images anytime with './update.sh --rollback'."

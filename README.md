@@ -126,7 +126,11 @@ Then rebuild only `diablet` with `docker compose up -d --build diablet`. Leaving
 
 You do **not** need the desktop client to use Diablet—a browser or PWA already gives you the full core workspace. If you work on a Linux desktop, compiling the optional native GTK3 + WebKitGTK 4.1 + VTE 2.91 client (`0` Electron, `0` Go module deps) gives you an isolated side-by-side browser (bookmarks, DevTools `F12`, `Ctrl+scroll` zoom, `Share tab` read-only text/screenshot/`snapshot` bridge, plus opt-in `Control tab: OFF` typed actions on `@eN` refs that auto-reset on tab switch/close/hide), local/SSH VTE terminal tabs with live `⚙` presets (`Share term` read-only bridge), `Ctrl+V` chat screenshot paste, and native desktop turn alerts. It connects identically to a local instance (`http://127.0.0.1:8080`) or a remote server (`https://…`).
 
-See [cmd/desktop/README.md](./cmd/desktop/README.md) for install commands on **Debian / Ubuntu / Pop!_OS / Mint**, **Fedora**, **Arch / CachyOS / Manjaro**, and **openSUSE** (`go build -o diablet-desktop ./cmd/desktop`).
+See [cmd/desktop/README.md](./cmd/desktop/README.md) for OS library install commands on **Debian / Ubuntu / Pop!_OS / Mint**, **Fedora**, **Arch / CachyOS / Manjaro**, and **openSUSE**, then install or update the desktop client standalone (no Docker or `sudo` required) with:
+
+```bash
+./install-desktop.sh      # installs ~/.local/bin/diablet-desktop + desktop launcher
+```
 
 ### Install as a Desktop / Mobile App (PWA)
 

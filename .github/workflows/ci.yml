@@ -50,7 +50,7 @@ jobs:
 
       - name: Shell syntax & Compose config checks
         run: |
-          for f in install.sh update.sh start.sh scripts/diablet scripts/verify_isolation.sh eval/lab.sh; do
+          for f in install.sh install-desktop.sh update.sh start.sh scripts/diablet scripts/verify_isolation.sh eval/lab.sh; do
             bash -n "$f"
           done
           docker compose config -q

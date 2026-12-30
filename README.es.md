@@ -127,7 +127,11 @@ Después reconstruye solo `diablet` con `docker compose up -d --build diablet`. 
 
 **No** necesitas el cliente de escritorio para usar Diablet: desde cualquier navegador o PWA ya tienes todo el núcleo operativo. Si trabajas en un PC Linux, compilar el cliente nativo opcional en GTK3 + WebKitGTK 4.1 + VTE 2.91 (`0` Electron, `0` dependencias Go) añade un navegador aislado junto al chat (favoritos, DevTools `F12`, zoom `Ctrl+rueda`, puente de solo lectura `Share tab` con texto/captura/`snapshot` y control explícito `Control tab: OFF` por acciones tipadas sobre `@eN` que se apaga solo al cambiar/cerrar/ocultar pestaña), terminales VTE locales/SSH con presets `⚙` en caliente (puente de solo lectura `Share term`), pegado `Ctrl+V` de capturas en el chat y notificaciones nativas de escritorio. Funciona igual en local (`http://127.0.0.1:8080`) que contra un servidor remoto (`https://…`).
 
-Consulta [cmd/desktop/README.md](./cmd/desktop/README.md) para ver los comandos de instalación en **Debian / Ubuntu / Pop!_OS / Mint**, **Fedora**, **Arch / CachyOS / Manjaro** y **openSUSE** (`go build -o diablet-desktop ./cmd/desktop`).
+Consulta [cmd/desktop/README.md](./cmd/desktop/README.md) para ver los comandos de librerías en **Debian / Ubuntu / Pop!_OS / Mint**, **Fedora**, **Arch / CachyOS / Manjaro** y **openSUSE**, e instala o actualiza el cliente de escritorio de forma independiente (sin Docker ni `sudo`) con:
+
+```bash
+./install-desktop.sh      # instala ~/.local/bin/diablet-desktop y lanzador de escritorio
+```
 
 ### Instalar como aplicación de escritorio o móvil (PWA)
 

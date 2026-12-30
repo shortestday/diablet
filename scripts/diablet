@@ -21,14 +21,15 @@ usage() {
 Usage: diablet <command> [args...]
 
 Commands:
-  install [opts]    Run ./install.sh (setup .env, dirs, build, and start)
-  update [opts]     Run ./update.sh (git pull, :rollback tag, rebuild, verify)
-  rollback          Restore the previous :rollback Docker image(s) and verify
-  key               Print the current master key from /config/auth.token
-  verify            Run ./scripts/verify_isolation.sh (9-check isolation audit)
-  status            Show container status (docker compose ps)
-  logs [args...]    Show container logs (default: -f --tail 100)
-  help              Show this help
+  install [opts]         Run ./install.sh (Docker server: .env, dirs, build, start)
+  install-desktop [opts] Run ./install-desktop.sh (native Linux desktop client, no Docker)
+  update [opts]          Run ./update.sh (git pull, :rollback tag, rebuild, verify)
+  rollback               Restore the previous :rollback Docker image(s) and verify
+  key                    Print the current master key from /config/auth.token
+  verify                 Run ./scripts/verify_isolation.sh (9-check isolation audit)
+  status                 Show container status (docker compose ps)
+  logs [args...]         Show container logs (default: -f --tail 100)
+  help                   Show this help
 EOF
 }
 
@@ -40,6 +41,9 @@ fi
 case "$cmd" in
   install)
     exec "$ROOT_DIR/install.sh" "$@"
+    ;;
+  install-desktop|desktop)
+    exec "$ROOT_DIR/install-desktop.sh" "$@"
     ;;
   update)
     exec "$ROOT_DIR/update.sh" "$@"

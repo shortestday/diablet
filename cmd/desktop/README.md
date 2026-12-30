@@ -20,7 +20,14 @@ sudo pacman -S gtk3 webkit2gtk-4.1 vte3 pkgconf
 sudo zypper install gtk3-devel webkit2gtk4-devel vte-devel pkgconf
 ```
 
-Then build and run:
+Then install or update `diablet-desktop` (installs `~/.local/bin/diablet-desktop` + desktop launcher, no Docker or `sudo` required, preserving your config and browser sessions):
+
+```sh
+./install-desktop.sh
+diablet-desktop
+```
+
+Or build manually into the current directory:
 
 ```sh
 go build -o diablet-desktop ./cmd/desktop
