@@ -4,6 +4,27 @@ All notable changes to Diablet are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/).
 
+## [2.2.0] - 2026-12-30
+
+### Added
+- **Semantic browser snapshots (`@e1…@eN`) and opt-in typed tab control (`Control tab`)** across `diablet-desktop`, `bridge.go`, `internal/desktop/`, and `cmd/desktop-tab`:
+  - `desktop-tab snapshot [--interactive] [--selector CSS] [--json]` works under read-only **Share tab: ON**, walking visible DOM + open Shadow DOM in WebKitGTK's isolated `"diablet-read"` script world (with an anchor script keeping the world alive across calls) and emitting compact semantic lines with sequential `[ref=eN]` identifiers and UTF-8-safe truncation.
+  - New independent **`Control tab: OFF`** toggle in `GtkHeaderBar` (ember highlight on header button and `.diablet-nav` when active) enabling typed physical browser actions over `POST /desktop-tab/act` on `/tmp/diablet-scout.sock`: `click`, `fill` (supports `--stdin` and native prototype setters for React/controlled inputs), `select`, `check`/`uncheck` (including ARIA toggles with `::before` overlays), `press`, `scroll`, `goto` (`http(s)://` only), `back`, `reload`, and `wait`, with `pagehide` settlement for navigating clicks.
+  - Strict safety boundaries: **zero arbitrary JS `eval`**, `<input type="password">` redacted as `[REDACTED]` in snapshots and refused (`403 password_refused`) on `fill`, `<input type="file">` (and labels targeting file inputs) refused (`422`), `stale_ref` (`409`) after DOM removal/navigation, server-generated request IDs, dual-sided `desktop.Validate` + `DisallowUnknownFields()`, immediate mid-flight cancellation via `GCancellable`, and automatic **Control tab → OFF** on tab switch (including popups), closing the active tab, hiding the browser panel, disabling `Share tab`, or SSE stream replacement.
+  - Self-contained Chromium CDP regression suite (`cmd/desktop/test_dom_engine.py`) and embedded `cmd/desktop/dom_engine.js` (`//go:embed`, zero external dependencies).
+- **Failed-turn retry without re-running completed commands (`main.go`, `sessions.go`, `memory.go`, `turns.go`, `index.html`):**
+  - `POST /api/chat` `continue_from` now resumes either an active pause or a failed last turn (`last_turn.state == "error"`), reusing `#pauseBar` in `index.html` as **Try again / Reintentar** without duplicating the user message or re-executing completed `bash` calls (including across reloads and model/provider switches).
+  - Protected by a SHA-256 `ResumeHash` over the session JSONL and `$DIABLET_MEMORY` (`O_NOFOLLOW|O_NONBLOCK`, catching same-size replacements) and `completeHistoryLen`, automatically invalidating stale continuations on Undo (`/memory/restore`), manual memory edits/pruning, or `/compact` while keeping `continue_from` forbidden (`403`) for device keys.
+- **Explicit host lifecycle tooling (zero auto-updaters, zero dependencies):**
+  - `./update.sh`: explicit updater preserving `.env`, `config/`, `workspace/`, `projects/`, and `docker-compose.override.yml`, saving `:rollback` Docker images (`--rollback` to restore), supporting `--tag <vX.Y.Z>`, `--no-pull`, and `--desktop`, waiting on `/api/auth/status`, and running `./scripts/verify_isolation.sh`.
+  - `./install-desktop.sh`: standalone Linux desktop client installer/updater (no Docker or `sudo` required, atomic install to `~/.local/bin/diablet-desktop`, freedesktop `.desktop` launcher, and automatic distro header install hints for Debian/Ubuntu/Pop!_OS, Fedora, Arch, and openSUSE).
+  - `./scripts/diablet`: host CLI wrapper automatically symlinked at `~/.local/bin/diablet` by `./install.sh` (`diablet install`, `install-desktop`, `update`, `rollback`, `key`, `verify`, `status`, `logs`).
+
+### Fixed
+- **Non-retryable provider errors (`turns.go`, `media.go`):** `isContextOverflowErr` now recognizes explicit context-overflow bodies on HTTP `500`/`502` (leaving generic `500`/`502` gateway errors retryable), and `retryDelay` stops automatic retries immediately—even when `Retry-After` is present—on context-overflow `502`/`503` responses and permanent billing/quota errors (`credit_balance_exhausted`, `insufficient_quota`, `insufficient_balance`, `billing_hard_limit_reached`, `subscription_sharing_usage_limit_exceeded`).
+- Updated `cmd/desktop` SSE scanner buffer to `512 KiB` (`MaxRequest`) for large escaped `fill` payloads and serialized DOM dispatch off the SSE read loop so long `wait` calls never delay stream replacement or permission revocation.
+- Updated CI (`.github/workflows/ci.yml`) and `AGENTS.md` to test `./internal/desktop` and syntax-check `update.sh`, `install-desktop.sh`, and `scripts/diablet`.
+
 ## [2.1.0] - 2026-12-29
 
 ### Added
@@ -65,6 +86,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - OpenAI Chat Completions and native Responses API transports (KV-cache optimized), official **Sign in with ChatGPT** OAuth 2.0 PKCE, and dynamic thinking level discovery (`/props`, `/api/show`, `/models`) with automatic reset to `Auto`.
 - Defense-in-depth `diablet-gate` sidecar (`scratch`, read-only, anti-SSRF/anti-DNS-rebinding egress proxy, `internal: true` isolated network), scoped device keys (`/api/devices`), async `/api/tasks`, Git checkpoints/undo/worktrees, `.toolbox/INDEX.md` + `/commands`, and optional Arize Phoenix tracing over a private write-only Unix socket.
 
+[2.2.0]: https://github.com/shortestday/diablet/compare/v2.1.0...v2.2.0
 [2.1.0]: https://github.com/shortestday/diablet/compare/v2.0.4...v2.1.0
 [2.0.4]: https://github.com/shortestday/diablet/compare/v2.0.3...v2.0.4
 [2.0.3]: https://github.com/shortestday/diablet/compare/v2.0.2...v2.0.3

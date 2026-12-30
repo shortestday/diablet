@@ -71,7 +71,7 @@ Abre la **Local URL** que muestra `./install.sh` (normalmente `http://127.0.0.1:
 diablet update          # equivalente a ./update.sh
 
 # Fijar un tag concreto, o recompilar también el cliente nativo de escritorio Linux
-diablet update --tag v2.1.0
+diablet update --tag v2.2.0
 diablet update --desktop
 
 # Volver a la imagen Docker anterior si algo falla

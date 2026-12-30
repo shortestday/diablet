@@ -70,7 +70,7 @@ Open the **Local URL** printed by `./install.sh` (typically `http://127.0.0.1:80
 diablet update          # equivalent to ./update.sh
 
 # Pin a specific release tag, or rebuild the optional Linux desktop client too
-diablet update --tag v2.1.0
+diablet update --tag v2.2.0
 diablet update --desktop
 
 # Restore the previous Docker image(s) if anything goes wrong
