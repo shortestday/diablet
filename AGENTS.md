@@ -22,9 +22,9 @@ Run these checks before committing any change:
 
 ```bash
 # Go lint, race detector, and static binary checks
-go vet . ./cmd/gate ./cmd/scout ./cmd/desktop-tab ./cmd/desktop-term
+go vet . ./cmd/gate ./cmd/scout ./cmd/desktop-tab ./cmd/desktop-term ./internal/desktop
 CGO_ENABLED=0 go vet ./cmd/desktop
-go test -count=1 -shuffle=on -race . ./cmd/gate ./cmd/scout ./cmd/desktop-tab ./cmd/desktop-term
+go test -count=1 -shuffle=on -race . ./cmd/gate ./cmd/scout ./cmd/desktop-tab ./cmd/desktop-term ./internal/desktop
 CGO_ENABLED=0 go test -count=1 -shuffle=on ./cmd/desktop
 CGO_ENABLED=0 go build -o /dev/null .
 CGO_ENABLED=0 go build -o /dev/null ./cmd/gate

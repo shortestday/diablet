@@ -61,6 +61,22 @@ Open the **Local URL** printed by `./install.sh` (typically `http://127.0.0.1:80
 >   docker exec diablet cat /config/auth.token
 > ```
 
+### Updating
+
+Updates are always explicit (no background auto-updater) and preserve `.env`, `config/` (master key, models, OAuth), `workspace/` (sessions, `.toolbox/`, `work/`), `projects/`, and `docker-compose.override.yml`:
+
+```bash
+# Pull latest main, save :rollback images, rebuild, and verify isolation (9/9)
+./update.sh
+
+# Or pin a specific release tag, or rebuild the optional Linux desktop client too
+./update.sh --tag v2.1.0
+./update.sh --desktop
+
+# Restore the previous Docker image(s) if anything goes wrong
+./update.sh --rollback
+```
+
 ---
 
 ## Server Deployment (Tailscale HTTPS + Mobile PWA)
@@ -102,7 +118,7 @@ Then rebuild only `diablet` with `docker compose up -d --build diablet`. Leaving
 
 ### Native Linux Desktop Client (Optional, Recommended on Linux)
 
-You do **not** need the desktop client to use Diablet—a browser or PWA already gives you the full core workspace. If you work on a Linux desktop, compiling the optional native GTK3 + WebKitGTK 4.1 + VTE 2.91 client (`0` Electron, `0` Go module deps) gives you an isolated side-by-side browser (bookmarks, DevTools `F12`, `Ctrl+scroll` zoom, `Share tab` read-only bridge), local/SSH VTE terminal tabs with live `⚙` presets (`Share term` read-only bridge), `Ctrl+V` chat screenshot paste, and native desktop turn alerts. It connects identically to a local instance (`http://127.0.0.1:8080`) or a remote server (`https://…`).
+You do **not** need the desktop client to use Diablet—a browser or PWA already gives you the full core workspace. If you work on a Linux desktop, compiling the optional native GTK3 + WebKitGTK 4.1 + VTE 2.91 client (`0` Electron, `0` Go module deps) gives you an isolated side-by-side browser (bookmarks, DevTools `F12`, `Ctrl+scroll` zoom, `Share tab` read-only text/screenshot/`snapshot` bridge, plus opt-in `Control tab: OFF` typed actions on `@eN` refs that auto-reset on tab switch/close/hide), local/SSH VTE terminal tabs with live `⚙` presets (`Share term` read-only bridge), `Ctrl+V` chat screenshot paste, and native desktop turn alerts. It connects identically to a local instance (`http://127.0.0.1:8080`) or a remote server (`https://…`).
 
 See [cmd/desktop/README.md](./cmd/desktop/README.md) for install commands on **Debian / Ubuntu / Pop!_OS / Mint**, **Fedora**, **Arch / CachyOS / Manjaro**, and **openSUSE** (`go build -o diablet-desktop ./cmd/desktop`).
 

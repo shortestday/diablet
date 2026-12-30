@@ -28,12 +28,12 @@ jobs:
 
       - name: Go vet
         run: |
-          go vet . ./cmd/gate ./cmd/scout ./cmd/desktop-tab ./cmd/desktop-term
+          go vet . ./cmd/gate ./cmd/scout ./cmd/desktop-tab ./cmd/desktop-term ./internal/desktop
           CGO_ENABLED=0 go vet ./cmd/desktop
 
       - name: Go test (race + shuffle)
         run: |
-          go test -count=1 -shuffle=on -race . ./cmd/gate ./cmd/scout ./cmd/desktop-tab ./cmd/desktop-term
+          go test -count=1 -shuffle=on -race . ./cmd/gate ./cmd/scout ./cmd/desktop-tab ./cmd/desktop-term ./internal/desktop
           CGO_ENABLED=0 go test -count=1 -shuffle=on ./cmd/desktop
 
       - name: Static Go builds
@@ -50,7 +50,7 @@ jobs:
 
       - name: Shell syntax & Compose config checks
         run: |
-          for f in install.sh start.sh scripts/verify_isolation.sh eval/lab.sh; do
+          for f in install.sh update.sh start.sh scripts/verify_isolation.sh eval/lab.sh; do
             bash -n "$f"
           done
           docker compose config -q
