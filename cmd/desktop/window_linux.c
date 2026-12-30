@@ -124,7 +124,7 @@ int desktop_configure(char **url, char **token) {
         gtk_entry_set_text(entry, i ? *token : *url);
         gtk_entry_set_width_chars(entry, 44);
         gtk_entry_set_activates_default(entry, TRUE);
-        gtk_container_add(GTK_CONTAINER(box), gtk_label_new(i ? "Token" : "Server URL"));
+        gtk_container_add(GTK_CONTAINER(box), gtk_label_new(i ? "Master key (from ./install.sh or: docker exec diablet cat /config/auth.token)" : "Server URL (e.g. http://127.0.0.1:8080 or https://...)"));
         gtk_container_add(GTK_CONTAINER(box), fields[i]);
     }
     gtk_dialog_set_default_response(GTK_DIALOG(dialog), GTK_RESPONSE_OK);

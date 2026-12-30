@@ -307,11 +307,15 @@ Diablet is running!
 
   Local URL:  http://127.0.0.1:${PORT_VAL}
   Master key: ${MASTER_KEY:-"(read with: docker exec diablet cat /config/auth.token)"}
+              (never expires; unlocks the web UI & optional diablet-desktop client;
+               re-read anytime with: docker exec diablet cat /config/auth.token)
 
 Next steps:
-  1. Open http://127.0.0.1:${PORT_VAL} and unlock with the master key above.
+  1. Open http://127.0.0.1:${PORT_VAL} and unlock with the master key above
+     (browser sessions stay unlocked for 90 days).
   2. Click the gear icon (Models) to add your API provider (OpenAI, OpenRouter,
-     Z.ai, Ollama, llama-server, vLLM, etc.) or connect Sign in with ChatGPT.
-  3. Optional isolation audit:  ./scripts/verify_isolation.sh
-  4. Optional Tailscale HTTPS:  tailscale serve --bg http://127.0.0.1:${PORT_VAL}
+     Z.ai, Ollama, llama-server, Tintero, vLLM, etc.) or connect Sign in with ChatGPT.
+  3. Optional Linux desktop client:  see cmd/desktop/README.md
+  4. Optional isolation audit:       ./scripts/verify_isolation.sh
+  5. Optional Tailscale HTTPS:       tailscale serve --bg http://127.0.0.1:${PORT_VAL}
 EOF

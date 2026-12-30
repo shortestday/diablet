@@ -27,9 +27,15 @@ go build -o diablet-desktop ./cmd/desktop
 ./diablet-desktop
 ```
 
-The first-run dialog saves `server_url`, `token`, and `start_url` in `~/.config/diablet-desktop/config.json` (`0600`). Precedence: `--url`, `--token`, `--start-url` > `DIABLET_URL`, `DIABLET_AUTH_TOKEN` > config file. Use a trusted HTTPS origin with no path (HTTP for local testing only). Avoid `--token` on shared machines because CLI arguments are visible in process lists.
+The first-run dialog asks for your **Server URL** and **Master key** and saves them (along with `start_url`) in `~/.config/diablet-desktop/config.json` (`0600`). Precedence: `--url`, `--token`, `--start-url` > `DIABLET_URL`, `DIABLET_AUTH_TOKEN` > config file. Use a trusted HTTPS origin with no path (HTTP for local testing only). Avoid `--token` on shared machines because CLI arguments are visible in process lists.
 
-The chat unlocks on its own login page; the desktop bridge never injects the master token into web views, and `DIABLET_AUTH_TOKEN` is removed from the process environment before WebKit or VTE starts. The `chat/` and `browser/` WebKit profiles are stored separately under `~/.local/share/diablet-desktop/`.
+**Which token to use:** you do **not** need to create a separate token. Enter Diablet's **master key**—the same key printed by `./install.sh` (it never expires; scoped device keys from **Ctx → Keys** do not work for the desktop bridge). You can re-read your master key anytime on the Diablet host with:
+
+```sh
+docker exec diablet cat /config/auth.token
+```
+
+The chat unlocks on its own login page (with the same master key, keeping a 90-day session cookie); the desktop bridge never injects the master key into web views, and `DIABLET_AUTH_TOKEN` is removed from the process environment before WebKit or VTE starts. The `chat/` and `browser/` WebKit profiles are stored separately under `~/.local/share/diablet-desktop/`.
 
 ## Browser & Bookmarks
 
