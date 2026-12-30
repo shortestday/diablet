@@ -1,6 +1,6 @@
 # Diablet Desktop (Linux)
 
-Optional native Linux client wrapping Diablet's chat alongside an isolated WebKitGTK browser pane and local VTE terminal tabs. Uses zero Go module dependencies (`go.mod` stays pure stdlib) and links only OS-native GTK3, WebKitGTK 4.1, and VTE 2.91 libraries.
+Optional native Linux client wrapping Diablet's chat alongside an isolated WebKitGTK browser pane and local VTE terminal tabs. Uses zero Go module dependencies (`go.mod` stays pure stdlib) and links only OS-native GTK3, WebKitGTK 4.1 (≥ 2.40), and VTE 2.91 libraries.
 
 ## Build & Run
 
@@ -89,11 +89,12 @@ An empty `cmd` launches `$SHELL` (or `/bin/bash`). Every process runs in `$HOME`
 - Outside VTE: `Ctrl+T` / `Ctrl+W` open / close a browser tab; `Ctrl++`, `Ctrl+-`, `Ctrl+0`, or `Ctrl+scroll` adjust or reset browser zoom; `F12` or `Ctrl+Shift+I` (and right-click *Inspect Element*) toggle WebKit DevTools in the browser pane.
 - Inside VTE: `Ctrl+Shift+C` copies, `Ctrl+Shift+V` pastes, `Ctrl+Shift+W` closes the tab, and `Ctrl+Shift++` / `Ctrl+Shift+-` / `Ctrl+Shift+0` adjust or reset terminal font size. `Ctrl+C`, `Ctrl+D`, `Ctrl+W`, and `Ctrl+T` pass straight through to the shell.
 
-## Privacy & Read-Only Bridge
+## Privacy & desktop bridge
 
-Both header-bar sharing switches are independent and default to **OFF**. **Hiding a pane does not disable sharing.** While **ON**, processes inside Diablet with access to `/tmp/diablet-scout.sock` can read only the single active tab (including if you switch tabs while sharing is ON):
+All three header switches start **OFF**. Grants apply to every process with access to `/tmp/diablet-scout.sock`, not just one conversation. **Read sharing follows the active tab and stays on when a pane is hidden.**
 
-- **Share tab:** `desktop-tab` reads URL, title, visible text (isolated `"diablet-read"` script world), or a visible PNG snapshot of the active browser tab. Never reads background tabs, the chat pane, or terminals.
-- **Share term:** `desktop-term` reads the active terminal's title and plain text (ANSI stripped) up to the cursor, including ~500 recent scrollback lines (capped at 128 KiB UTF-8 tail; `--json` outputs JSON and `--lines N` trims locally).
+- **Share tab:** `desktop-tab` reads URL, title and visible text, `--screenshot path.png` captures the visible page, and `desktop-tab snapshot [--interactive] [--selector CSS]` lists semantic elements. The latest snapshot assigns refs such as `[ref=e3]` (CLI: `@e3`). Password values are redacted; other fields may contain secrets.
+- **Control tab: OFF** by default. Turning it on reveals the browser, enables **Share tab** and highlights the header and navigation bar. `desktop-tab --help` lists typed actions including `click`, `fill`, `wait` and HTTP(S) `goto`. Control resets on switching tabs (including a popup), closing the active tab, hiding the browser or disabling **Share tab**. It stays on across navigation in that tab. No arbitrary JS evaluation, password fills or file-input clicks/fills. The bridge never targets chat, background tabs, bookmarks or presets.
+- **Share term:** `desktop-term` reads the active terminal title and plain text up to the cursor, including ~500 recent scrollback lines (128 KiB UTF-8 tail; `--json` outputs JSON and `--lines N` trims locally). This can include secrets printed before sharing. Terminal access is always read-only.
 
-Terminal scrollback may contain secrets printed before toggling **Share term: ON**—turn it **OFF** before handling sensitive output. The bridge is strictly read-only: it cannot send keystrokes, write to stdin, switch tabs, or launch commands. Turning both switches **OFF** disconnects the SSE bridge; if another desktop client takes over, both switches automatically reset to **OFF**.
+Turning all sharing off disconnects the stream. If another desktop replaces it, all three switches reset to **OFF**. Revocation cannot undo actions already dispatched to a site.

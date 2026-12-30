@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"strings"
 	"sync"
@@ -14,11 +15,12 @@ import (
 )
 
 // Only the UI thread starts/stops a session. Changing one permission while
-// the other is ON must neither replace the stream nor revive an old read.
-func sharingToggle(cfg config, win window) func(tab, term bool) {
+// another is ON must neither replace the stream nor revive an old read.
+func sharingToggle(cfg config, win window) func(tab, control, term bool) {
 	var session *sharingSession
 	var cancel context.CancelFunc
-	return func(tab, term bool) {
+	return func(tab, control, term bool) {
+		control = tab && control
 		if !tab && !term {
 			if session != nil {
 				cancel()
@@ -29,27 +31,26 @@ func sharingToggle(cfg config, win window) func(tab, term bool) {
 		if session == nil {
 			var ctx context.Context
 			ctx, cancel = context.WithCancel(context.Background())
-			session = &sharingSession{win: win, tab: tab, term: term}
+			session = &sharingSession{win: win, tab: tab, control: control, term: term}
 			go session.share(ctx, cfg)
 			return
 		}
 		session.mu.Lock()
 		defer session.mu.Unlock()
-		session.tab, session.term = tab, term
-		if session.revoke != nil && !session.allowed(session.reading) {
-			session.revoke()
+		session.tab, session.control, session.term = tab, control, term
+		for call := range session.pending {
+			if !session.allowed(call.req.Want) {
+				call.revoke()
+			}
 		}
 	}
 }
 
-// The SSE loop handles one read at a time. Keep its context revocable
-// through encoding and upload, not just while waiting for the UI thread.
 type sharingSession struct {
-	win       window
-	mu        sync.Mutex
-	tab, term bool
-	reading   string
-	revoke    context.CancelFunc
+	win                window
+	mu                 sync.Mutex
+	tab, control, term bool
+	pending            map[*call]struct{}
 }
 
 // Called with mu held.
@@ -57,22 +58,44 @@ func (s *sharingSession) allowed(want string) bool {
 	switch want {
 	case "terminal":
 		return s.term
-	case "text", "screenshot":
+	case "text", "screenshot", "snapshot":
 		return s.tab
+	case "click", "fill", "select", "check", "uncheck", "press", "scroll", "goto", "back", "reload", "wait":
+		return s.tab && s.control
 	default:
 		return false
 	}
 }
 
-func (s *sharingSession) beginRead(parent context.Context, want string) context.Context {
+// Bind permissions and the deadline at receipt, not after a potentially
+// long wait ahead of us. OFF followed by ON must not revive queued work.
+type call struct {
+	req            desktop.Request
+	ctx, access    context.Context
+	cancel, revoke context.CancelFunc
+}
+
+func (s *sharingSession) begin(parent context.Context, req desktop.Request) *call {
+	c := &call{req: req}
+	c.ctx, c.cancel = context.WithTimeout(parent, req.Timeout())
+	c.access, c.revoke = context.WithCancel(c.ctx)
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if !s.allowed(want) {
-		return nil
+	if !s.allowed(req.Want) {
+		c.revoke()
 	}
-	ctx, cancel := context.WithCancel(parent)
-	s.reading, s.revoke = want, cancel
-	return ctx
+	if s.pending == nil {
+		s.pending = make(map[*call]struct{})
+	}
+	s.pending[c] = struct{}{}
+	return c
+}
+
+func (s *sharingSession) end(c *call) {
+	c.cancel()
+	s.mu.Lock()
+	delete(s.pending, c)
+	s.mu.Unlock()
 }
 
 // No cookie jar, no redirects and no request/error logging: only these two
@@ -128,7 +151,20 @@ func (s *sharingSession) stream(parent context.Context, client *http.Client, cfg
 	// The server pings every 20 seconds. Recover from silently broken links.
 	watchdog := time.AfterFunc(50*time.Second, cancel)
 	defer watchdog.Stop()
+	// Serialize DOM work but never block receipt of a replacement on a wait.
+	queue := make(chan *call, desktop.MaxPending)
+	defer func() {
+		cancel() // invalidate pending calls before the worker drains the queue
+		close(queue)
+	}()
+	go func() {
+		for c := range queue {
+			s.respond(client, cfg, c)
+			s.end(c)
+		}
+	}()
 	scanner := bufio.NewScanner(res.Body)
+	scanner.Buffer(nil, desktop.MaxRequest)
 	var event, data string
 	for scanner.Scan() && ctx.Err() == nil {
 		watchdog.Reset(50 * time.Second)
@@ -142,9 +178,18 @@ func (s *sharingSession) stream(parent context.Context, client *http.Client, cfg
 			if event == "replaced" {
 				return true
 			}
-			var read desktop.Read
-			if event == "read" && json.Unmarshal([]byte(data), &read) == nil && read.ID != "" && desktop.ValidWant(read.Want) {
-				s.respond(ctx, client, cfg, read)
+			var read desktop.Request
+			decoder := json.NewDecoder(strings.NewReader(data))
+			decoder.DisallowUnknownFields()
+			if event == "read" && decoder.Decode(&read) == nil && decoder.Decode(new(any)) == io.EOF &&
+				read.ID != "" && desktop.Validate(read) == nil {
+				c := s.begin(ctx, read)
+				select {
+				case queue <- c:
+				default: // a peer exceeding the bridge cap: fail closed
+					s.end(c)
+					return false
+				}
 			}
 			event, data = "", ""
 		}
@@ -152,24 +197,29 @@ func (s *sharingSession) stream(parent context.Context, client *http.Client, cfg
 	return false
 }
 
-func (s *sharingSession) respond(parent context.Context, client *http.Client, cfg config, read desktop.Read) {
-	ctx, cancel := context.WithTimeout(parent, 9*time.Second)
-	defer cancel()
-	var reply desktop.Reply
-	access := s.beginRead(ctx, read.Want)
-	if access != nil {
-		reply = s.win.read(access, read.Want)
-		if ctx.Err() != nil {
-			return
-		}
+func refused(want string) desktop.Reply {
+	switch want {
+	case "terminal":
+		return desktop.Reply{Error: desktop.TerminalOff, ErrorCode: "terminal_off"}
+	case "text", "snapshot", "screenshot":
+		return desktop.Reply{Error: desktop.TabOff, ErrorCode: "tab_off"}
+	default:
+		return desktop.Reply{Error: desktop.ControlOff, ErrorCode: "control_off"}
 	}
-	if access == nil || access.Err() != nil {
-		msg := desktop.TabOff
-		if read.Want == "terminal" {
-			msg = desktop.TerminalOff
-		}
-		reply = desktop.Reply{Error: msg}
-		access = ctx // only the refusal may outlive the permission
+}
+
+func (s *sharingSession) respond(client *http.Client, cfg config, c *call) {
+	read, access := c.req, c.access
+	var reply desktop.Reply
+	if access.Err() == nil {
+		reply = s.win.read(access, read)
+	}
+	if c.ctx.Err() != nil {
+		return
+	}
+	if access.Err() != nil {
+		reply = refused(read.Want)
+		access = c.ctx // only the refusal may outlive the permission
 	}
 	reply.ID = read.ID
 	reply.Text = desktop.LimitText(read.Want, reply.Text)

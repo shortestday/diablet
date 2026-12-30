@@ -22,7 +22,7 @@ type desktopBridge struct {
 }
 
 type desktopConnection struct {
-	reads   chan desktop.Read
+	reads   chan desktop.Request
 	done    chan struct{}
 	pending map[string]chan desktop.Reply // guarded by desktopBridge.mu
 }
@@ -42,7 +42,7 @@ func (b *desktopBridge) events(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	c := &desktopConnection{
-		reads:   make(chan desktop.Read),
+		reads:   make(chan desktop.Request),
 		done:    make(chan struct{}),
 		pending: make(map[string]chan desktop.Reply),
 	}
@@ -142,9 +142,26 @@ func (b *desktopBridge) tab(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "want must be text, screenshot or terminal", 400)
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	b.dispatch(w, r, desktop.Request{Want: want})
+}
+
+func (b *desktopBridge) act(w http.ResponseWriter, r *http.Request) {
+	var req desktop.Request
+	if !decodeClientJSON(w, r, desktop.MaxRequest, &req) {
+		return
+	}
+	b.dispatch(w, r, req)
+}
+
+func (b *desktopBridge) dispatch(w http.ResponseWriter, r *http.Request, req desktop.Request) {
+	req.ID = randomHex(16)
+	if err := desktop.Validate(req); err != nil {
+		http.Error(w, err.Error(), 400)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), req.Timeout())
 	defer cancel()
-	req := desktop.Read{ID: randomHex(16), Want: want}
+	want := req.Want
 	ch := make(chan desktop.Reply, 1)
 	b.mu.Lock()
 	c := b.active
@@ -153,7 +170,7 @@ func (b *desktopBridge) tab(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, desktopUnavailable, 503)
 		return
 	}
-	if len(c.pending) >= 8 {
+	if len(c.pending) >= desktop.MaxPending {
 		b.mu.Unlock()
 		http.Error(w, "too many pending reads", 429)
 		return
@@ -178,12 +195,18 @@ func (b *desktopBridge) tab(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, desktopUnavailable, 503)
 			return
 		case reply := <-ch:
-			switch reply.Error {
-			case desktop.TabOff, desktop.TerminalOff, desktop.NoTerminal:
-				http.Error(w, reply.Error, http.StatusServiceUnavailable)
+			if reply.ErrorCode != "" || reply.Error != "" {
+				status := desktopErrorStatus(reply)
+				if status == 502 {
+					http.Error(w, "desktop could not read active tab", 502)
+				} else if r.Method == http.MethodPost {
+					writeJSON(w, status, desktop.Reply{Error: reply.Error, ErrorCode: reply.ErrorCode})
+				} else {
+					http.Error(w, reply.Error, status)
+				}
 				return
 			}
-			if reply.Error != "" || (want == "screenshot") != (reply.Screenshot != nil) {
+			if (want == "screenshot") != (reply.Screenshot != nil) {
 				http.Error(w, "desktop could not read active tab", 502)
 				return
 			}
@@ -192,4 +215,25 @@ func (b *desktopBridge) tab(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+}
+
+func desktopErrorStatus(reply desktop.Reply) int {
+	switch reply.ErrorCode {
+	case "tab_off", "terminal_off", "control_off", "no_terminal":
+		return 503
+	case "stale_ref":
+		return 409
+	case "password_refused":
+		return 403
+	case "not_interactable", "not_found", "invalid_selector":
+		return 422
+	case "timeout":
+		return 504
+	case "": // older desktops
+		switch reply.Error {
+		case desktop.TabOff, desktop.TerminalOff, desktop.NoTerminal:
+			return 503
+		}
+	}
+	return 502
 }

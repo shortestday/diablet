@@ -10,7 +10,7 @@ import (
 // work back to it; a cancelled context must not affect a subsequent session.
 type window interface {
 	configure(*config) bool
-	run(cfg config, path string, toggle func(tab, term bool))
-	read(context.Context, string) desktop.Reply
+	run(cfg config, path string, toggle func(tab, control, term bool))
+	read(context.Context, desktop.Request) desktop.Reply
 	stopSharing(context.Context)
 }

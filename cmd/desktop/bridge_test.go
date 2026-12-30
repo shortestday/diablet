@@ -24,8 +24,8 @@ type fakeWindow struct {
 	readView func(context.Context, string) desktop.Reply
 }
 
-func (w fakeWindow) read(ctx context.Context, want string) desktop.Reply {
-	return w.readView(ctx, want)
+func (w fakeWindow) read(ctx context.Context, r desktop.Request) desktop.Reply {
+	return w.readView(ctx, r.Want)
 }
 
 func TestShareAndCancel(t *testing.T) {
@@ -601,8 +601,14 @@ func TestIndependentSharing(t *testing.T) {
 		switch want {
 		case "terminal":
 			return desktop.Reply{Text: "oldñ" + tail}
-		case "text":
+		case "text", "snapshot":
 			return desktop.Reply{Text: "page"}
+		case "back", "fill":
+			return desktop.Reply{Text: "ok"}
+		case "wait":
+			reading <- struct{}{}
+			<-ctx.Done()
+			return desktop.Reply{Text: "private"}
 		case "screenshot":
 			reading <- struct{}{}
 			<-ctx.Done()
@@ -613,7 +619,7 @@ func TestIndependentSharing(t *testing.T) {
 		}
 	}}, replaced: make(chan context.Context, 1)}
 	toggle := sharingToggle(config{ServerURL: srv.URL, Token: "test"}, win)
-	defer toggle(false, false)
+	defer toggle(false, false, false)
 	send := func(frame string) {
 		t.Helper()
 		select {
@@ -627,6 +633,9 @@ func TestIndependentSharing(t *testing.T) {
 		t.Helper()
 		select {
 		case got := <-replies:
+			if msg == desktop.ControlOff && got.ErrorCode != "control_off" {
+				t.Fatalf("missing control_off: %+v", got)
+			}
 			if got.ID != "id" || got.Text != text || got.Error != msg || got.Screenshot != nil {
 				t.Fatalf("unexpected reply: %q, %d bytes", got.Error, len(got.Text))
 			}
@@ -642,8 +651,8 @@ func TestIndependentSharing(t *testing.T) {
 			t.Fatal("stream not disconnected")
 		}
 	}
-	toggle(false, false)
-	toggle(false, true)
+	toggle(false, false, false)
+	toggle(false, false, true)
 	read("stdin") // not a read: ignore it
 	read("text")
 	expect("", desktop.TabOff)
@@ -651,34 +660,68 @@ func TestIndependentSharing(t *testing.T) {
 	expect("", desktop.TabOff)
 	read("terminal")
 	expect(tail, "")
-	toggle(true, true)
+	toggle(true, false, true)
 	read("screenshot")
 	select {
 	case <-reading:
 	case <-ctx.Done():
 		t.Fatal("missing screenshot read")
 	}
-	toggle(false, true) // revoke in-flight snapshot without interrupting VTE
+	toggle(false, false, true) // revoke in-flight snapshot without interrupting VTE
 	expect("", desktop.TabOff)
-	toggle(true, false)
+	toggle(true, false, false)
 	read("terminal")
 	expect("", desktop.TerminalOff)
 	read("text")
 	expect("page", "")
+	read("snapshot")
+	expect("page", "")
+	read("back")
+	expect("", desktop.ControlOff)
+	toggle(true, true, true)
+	read("back")
+	expect("ok", "")
+	// Invalid requests must never reach the window, even while enabled.
+	read("fill")
+	send("event: read\ndata: {\"id\":\"id\",\"want\":\"back\",\"js\":\"ignored\"}\n\n")
+	data, _ := json.Marshal(desktop.Request{ID: "id", Want: "fill", Ref: "e1", Value: strings.Repeat("<", desktop.MaxValue)})
+	send("event: read\ndata: " + string(data) + "\n\n")
+	expect("ok", "")
+	for _, tab := range []bool{true, false} {
+		toggle(true, true, true)
+		read("wait")
+		select {
+		case <-reading:
+		case <-ctx.Done():
+			t.Fatal("wait did not start")
+		}
+		toggle(tab, !tab, true) // revoke control, or revoke tab (also denies control)
+		expect("", desktop.ControlOff)
+		read("back")
+		expect("", desktop.ControlOff)
+		read("terminal")
+		expect(tail, "")
+	}
 	if connections.Load() != 1 {
 		t.Fatal("switching permissions replaced the SSE connection")
 	}
-	toggle(false, false)
+	toggle(false, false, false)
 	closed()
-	toggle(true, true)
+	toggle(true, true, true)
+	read("wait")
+	select {
+	case <-reading:
+	case <-ctx.Done():
+		t.Fatal("wait did not start")
+	}
 	send("event: replaced\ndata: {}\n\n")
 	select {
 	case session := <-win.replaced:
 		if session.Err() != nil {
 			t.Fatal("stale replacement")
 		}
-		toggle(false, true) // GTK clears both in order
-		toggle(false, false)
+		toggle(false, false, true) // GTK clears switches in order
+		toggle(false, false, false)
 		if session.Err() == nil {
 			t.Fatal("session survived replacement")
 		}

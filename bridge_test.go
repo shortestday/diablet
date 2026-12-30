@@ -223,3 +223,97 @@ func TestDesktopTerminal(t *testing.T) {
 		}
 	}
 }
+
+func TestDesktopDeviceDenied(t *testing.T) {
+	f := serviceTest(t, http.NotFound)
+	for _, scope := range []string{"tasks", "chat"} {
+		_, key := f.issue(scope)
+		for endpoint, method := range map[string]string{"events": "GET", "reply": "POST", "status": "GET"} {
+			f.request(method, "/api/desktop/"+endpoint, "Bearer "+key, nil, 401)
+		}
+	}
+	f.request("POST", "/desktop-tab/act", f.admin, nil, 404)
+}
+
+func TestDesktopAct(t *testing.T) {
+	s := desktopServer()
+	s.cfg.ScoutSockPath = filepath.Join(t.TempDir(), "s")
+	srv, ln, err := s.startScoutUnixSocket()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	defer srv.Close()
+	client := http.Client{Timeout: 3 * time.Second, Transport: &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+		return (&net.Dialer{}).DialContext(ctx, "unix", s.cfg.ScoutSockPath)
+	}}}
+	defer client.CloseIdleConnections()
+	server := httptest.NewServer(s.routes())
+	t.Cleanup(server.Close)
+	stream := connectDesktop(t, server)
+	type result struct {
+		status int
+		body   string
+	}
+	post := func(body string) <-chan result {
+		done := make(chan result, 1)
+		go func() {
+			res, err := client.Post("http://unix/desktop-tab/act", "application/json", strings.NewReader(body))
+			if err != nil {
+				done <- result{0, err.Error()}
+				return
+			}
+			defer res.Body.Close()
+			data, _ := io.ReadAll(res.Body)
+			done <- result{res.StatusCode, string(data)}
+		}()
+		return done
+	}
+	for _, bad := range []string{`{"want":"eval"}`, `{"want":"snapshot","js":"x"}`, `{"want":"click","ref":"e0"}`, `{"want":"goto","url":"file:///x"}`, `{"want":"reload"}{}`} {
+		if got := <-post(bad); got.status != 400 {
+			t.Fatal(bad, got)
+		}
+	}
+	const payload = `{"id":"agent","want":"fill","ref":"e3","value":"hello"}`
+	seen := map[string]bool{}
+	dispatch := func() (string, <-chan result) {
+		t.Helper()
+		done := post(payload)
+		event, _ := stream.ReadString('\n')
+		data, _ := stream.ReadString('\n')
+		blank, _ := stream.ReadString('\n')
+		var req desktop.Request
+		if event != "event: read\n" || blank != "\n" || json.Unmarshal([]byte(strings.TrimPrefix(data, "data: ")), &req) != nil ||
+			len(req.ID) != 32 || !isHexString(req.ID) || seen[req.ID] || req.Want != "fill" || req.Ref != "e3" || req.Value != "hello" {
+			t.Fatal(event, data)
+		}
+		seen[req.ID] = true
+		return req.ID, done
+	}
+	for code, status := range map[string]int{"tab_off": 503, "control_off": 503, "terminal_off": 503, "no_terminal": 503, "stale_ref": 409,
+		"password_refused": 403, "not_interactable": 422, "not_found": 422, "invalid_selector": 422, "timeout": 504} {
+		id, done := dispatch()
+		b, _ := json.Marshal(desktop.Reply{ID: id, ErrorCode: code, Error: "failed", Text: "private"})
+		postDesktop(t, s, b, 204)
+		got := <-done
+		if got.status != status || !strings.Contains(got.body, code) || strings.Contains(got.body, "private") {
+			t.Fatal(code, got)
+		}
+	}
+	pending := map[string]<-chan result{}
+	for i := 0; i < 8; i++ {
+		id, done := dispatch()
+		pending[id] = done
+	}
+	if got := <-post(payload); got.status != 429 {
+		t.Fatal(got)
+	}
+	for id, done := range pending {
+		postDesktop(t, s, []byte(`{"id":"`+id+`","text":"ok"}`), 204)
+		got := <-done
+		var reply desktop.Reply
+		if got.status != 200 || json.Unmarshal([]byte(got.body), &reply) != nil || reply.ID != "" || reply.Text != "ok" {
+			t.Fatal(got)
+		}
+	}
+}

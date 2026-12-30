@@ -371,7 +371,7 @@ func start() error {
 	}
 	toggle := sharingToggle(cfg, win)
 	win.run(cfg, path, toggle)
-	toggle(false, false)
+	toggle(false, false, false)
 	return nil
 }
 

@@ -11,6 +11,8 @@ static GtkWidget *panel;
 static GtkNotebook *tabs;
 static GtkEntry *address;
 static GtkToggleButton *share_tab, *share_term;
+static GtkToggleButton *control_tab;
+static GtkWidget *nav_bar;
 static GtkPaned *vertical;
 static GtkWidget *term_panel;
 static GtkNotebook *term_tabs;
@@ -50,6 +52,8 @@ static const char OBSIDIAN_CSS[] =
     "  background-color: rgba(220,58,46,0.24); border-color: #ff6b6b; color: #ffd4d4; font-weight: 600; }"
     "button.destructive-action:hover { background-color: rgba(220,58,46,0.36); color: #ffffff; }"
     ".diablet-nav { background-color: #141312; border-bottom: 1px solid rgba(250,242,228,0.09); padding: 4px 6px; }"
+    "button.control-on:checked { background-color: #b63822; color: white; border-color: #ff8053; }"
+    ".diablet-nav.control-on { background-color: #40231d; border-bottom-color: #ff8053; }"
     ".diablet-term-bar { background-color: #141312; border-top: 1px solid rgba(250,242,228,0.14);"
     "  border-bottom: 1px solid rgba(250,242,228,0.08); padding: 4px 8px; }"
     ".diablet-term-bar button.preset-chip { background-color: #1b1918; color: #c3beb7;"
@@ -158,7 +162,12 @@ static WebKitWebView *active(void) {
     return i < 0 ? NULL : WEBKIT_WEB_VIEW(gtk_notebook_get_nth_page(tabs, i));
 }
 
+static void set_control_off(void) {
+    gtk_toggle_button_set_active(control_tab, FALSE);
+}
+
 static void show_panel(gboolean visible) {
+    if (!visible) set_control_off();
     if (visible == gtk_widget_get_visible(panel)) return;
     if (visible) {
         gtk_widget_show(panel);
@@ -215,6 +224,12 @@ static void sync_uri(WebKitWebView *view, GParamSpec *prop, gpointer data) {
 }
 
 static void switch_tab(GtkNotebook *book, GtkWidget *page, guint index, gpointer data) {
+    // Before GtkNotebook's default handler the previous page is still current.
+    WebKitWebView *old = active();
+    if (old && old != WEBKIT_WEB_VIEW(page)) set_control_off();
+}
+
+static void switched_tab(GtkNotebook *book, GtkWidget *page, guint index, gpointer data) {
     sync_uri(WEBKIT_WEB_VIEW(page), NULL, NULL);
 }
 
@@ -228,6 +243,7 @@ static void open_tab(const char *url);
 static void close_tab(WebKitWebView *view, gpointer data) {
     int i = gtk_notebook_page_num(tabs, GTK_WIDGET(view));
     if (i < 0) return;
+    if (view == active()) set_control_off();
     gtk_notebook_remove_page(tabs, i);
     if (!gtk_notebook_get_n_pages(tabs)) open_tab("about:blank");
 }
@@ -303,6 +319,17 @@ static void toggle_inspector(WebKitWebView *view) {
 }
 
 static void attach_tab(WebKitWebView *view, gpointer data) {
+    // Keep the named world alive between calls. Without a registered
+    // world WebKit can discard the private element map after each call.
+    WebKitUserContentManager *manager = webkit_web_view_get_user_content_manager(view);
+    if (!g_object_get_data(G_OBJECT(manager), "diablet-read")) {
+        WebKitUserScript *anchor = webkit_user_script_new_for_world("void 0;",
+            WEBKIT_USER_CONTENT_INJECT_TOP_FRAME, WEBKIT_USER_SCRIPT_INJECT_AT_DOCUMENT_START,
+            "diablet-read", NULL, NULL);
+        webkit_user_content_manager_add_script(manager, anchor);
+        webkit_user_script_unref(anchor);
+        g_object_set_data(G_OBJECT(manager), "diablet-read", GINT_TO_POINTER(1));
+    }
     // Web content must never hide the native sharing indicator.
     WebKitSettings *settings = webkit_web_view_get_settings(view);
     webkit_settings_set_enable_fullscreen(settings, FALSE);
@@ -869,13 +896,30 @@ static gboolean key(GtkWidget *win, GdkEventKey *event, gpointer data) {
 }
 
 static void toggle_share(GtkToggleButton *button, gpointer handle) {
-    gboolean on = gtk_toggle_button_get_active(button);
-    if (button == share_tab) gtk_button_set_label(GTK_BUTTON(button), on ? "Share tab: ON" : "Share tab: OFF");
-    else gtk_button_set_label(GTK_BUTTON(button), on ? "Share term: ON" : "Share term: OFF");
-    GtkStyleContext *style = gtk_widget_get_style_context(GTK_WIDGET(button));
-    if (on) gtk_style_context_add_class(style, GTK_STYLE_CLASS_DESTRUCTIVE_ACTION);
-    else gtk_style_context_remove_class(style, GTK_STYLE_CLASS_DESTRUCTIVE_ACTION);
-    desktopToggle((uintptr_t)handle, gtk_toggle_button_get_active(share_tab), gtk_toggle_button_get_active(share_term));
+    // Programmatic updates emit toggled synchronously. Publish only the
+    // final coupled permissions, never a transient control-only grant.
+    static gboolean updating;
+    if (updating) return;
+    updating = TRUE;
+    if (button == control_tab && gtk_toggle_button_get_active(control_tab)) {
+        gtk_toggle_button_set_active(share_tab, TRUE);
+        show_panel(TRUE);
+    } else if (!gtk_toggle_button_get_active(share_tab)) {
+        set_control_off();
+    }
+    gboolean tab = gtk_toggle_button_get_active(share_tab);
+    gboolean control = gtk_toggle_button_get_active(control_tab);
+    gboolean term = gtk_toggle_button_get_active(share_term);
+    gtk_button_set_label(GTK_BUTTON(share_tab), tab ? "Share tab: ON" : "Share tab: OFF");
+    gtk_button_set_label(GTK_BUTTON(control_tab), control ? "Control tab: ON" : "Control tab: OFF");
+    gtk_button_set_label(GTK_BUTTON(share_term), term ? "Share term: ON" : "Share term: OFF");
+    set_class(GTK_WIDGET(share_tab), GTK_STYLE_CLASS_DESTRUCTIVE_ACTION, tab);
+    set_class(GTK_WIDGET(share_term), GTK_STYLE_CLASS_DESTRUCTIVE_ACTION, term);
+    set_class(GTK_WIDGET(control_tab), GTK_STYLE_CLASS_DESTRUCTIVE_ACTION, control);
+    set_class(GTK_WIDGET(control_tab), "control-on", control);
+    set_class(nav_bar, "control-on", control);
+    desktopToggle((uintptr_t)handle, tab, control, term);
+    updating = FALSE;
 }
 
 static GtkToggleButton *share_button(GtkHeaderBar *header, const char *label, uintptr_t toggle) {
@@ -897,7 +941,7 @@ static void win_active_changed(GtkWindow *win, GParamSpec *prop, gpointer data) 
 }
 
 static void shutdown_ui(GtkWidget *win, gpointer data) {
-    desktopToggle((uintptr_t)data, FALSE, FALSE);
+    desktopToggle((uintptr_t)data, FALSE, FALSE, FALSE);
     gtk_main_quit();
 }
 
@@ -935,6 +979,7 @@ void desktop_run(char *url, char *start, uintptr_t toggle, uintptr_t editor, uin
     term_btn = header_button(header, "Terminal", G_CALLBACK(toggle_terminal));
     share_term = share_button(header, "Share term: OFF", toggle);
     share_tab = share_button(header, "Share tab: OFF", toggle);
+    control_tab = share_button(header, "Control tab: OFF", toggle);
 
     GtkBox *root = GTK_BOX(gtk_box_new(GTK_ORIENTATION_VERTICAL, 0));
     gtk_container_add(GTK_CONTAINER(win), GTK_WIDGET(root));
@@ -973,7 +1018,8 @@ void desktop_run(char *url, char *start, uintptr_t toggle, uintptr_t editor, uin
     gtk_paned_pack2(paned, panel, TRUE, TRUE);
     gtk_paned_set_position(paned, split);
     GtkBox *nav = GTK_BOX(gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 3));
-    set_class(GTK_WIDGET(nav), "diablet-nav", TRUE);
+    nav_bar = GTK_WIDGET(nav);
+    set_class(nav_bar, "diablet-nav", TRUE);
     gtk_box_pack_start(GTK_BOX(panel), GTK_WIDGET(nav), FALSE, FALSE, 0);
     nav_button(nav, "←", G_CALLBACK(back));
     nav_button(nav, "→", G_CALLBACK(forward));
@@ -1022,7 +1068,8 @@ void desktop_run(char *url, char *start, uintptr_t toggle, uintptr_t editor, uin
     gtk_widget_show(add_tab);
     gtk_notebook_set_action_widget(tabs, add_tab, GTK_PACK_END);
     gtk_box_pack_start(GTK_BOX(panel), GTK_WIDGET(tabs), TRUE, TRUE, 0);
-    g_signal_connect_after(tabs, "switch-page", G_CALLBACK(switch_tab), NULL);
+    g_signal_connect(tabs, "switch-page", G_CALLBACK(switch_tab), NULL);
+    g_signal_connect_after(tabs, "switch-page", G_CALLBACK(switched_tab), NULL);
     open_tab(start);
     set_class(browser_btn, "panel-on", TRUE);
     gtk_widget_show_all(win);
@@ -1041,15 +1088,9 @@ static gboolean idle(gpointer job) {
 // Only entry from a background goroutine. No GTK/WebKit access here.
 void desktop_queue(uintptr_t job) { g_idle_add(idle, (gpointer)job); }
 void desktop_off(void) {
+    set_control_off();
     gtk_toggle_button_set_active(share_tab, FALSE);
     gtk_toggle_button_set_active(share_term, FALSE);
-}
-
-static void text_ready(GObject *source, GAsyncResult *result, gpointer job) {
-    JSCValue *value = webkit_web_view_evaluate_javascript_finish(WEBKIT_WEB_VIEW(source), result, NULL);
-    g_autofree char *json = value ? jsc_value_to_string(value) : NULL;
-    desktopText((uintptr_t)job, json);
-    if (value) g_object_unref(value);
 }
 
 static cairo_status_t write_png(void *data, const unsigned char *buf, unsigned int len) {
@@ -1080,19 +1121,76 @@ void *desktop_png(void *surface, int *length) {
     return g_byte_array_free(png, FALSE);
 }
 
-int desktop_read(uintptr_t job, int screenshot) {
-    if (!gtk_toggle_button_get_active(share_tab)) return FALSE;
-    WebKitWebView *view = active();
-    if (!view) {
-        desktopText(job, NULL);
-    } else if (screenshot) {
-        webkit_web_view_get_snapshot(view, WEBKIT_SNAPSHOT_REGION_VISIBLE, WEBKIT_SNAPSHOT_OPTIONS_NONE,
-            NULL, image_ready, (gpointer)job);
+// The notebook is the only source of views for the bridge. Check the
+// switches again on the GTK thread immediately before dispatch.
+static WebKitWebView *shared_view(gboolean control) {
+    if (!gtk_toggle_button_get_active(share_tab)) return NULL;
+    if (control && (!gtk_toggle_button_get_active(control_tab) || !gtk_widget_get_visible(panel))) return NULL;
+    return active();
+}
+
+typedef struct {
+    uintptr_t job;
+    WebKitWebView *view;
+} Navigation;
+
+static gboolean navigation_ready(gpointer data) {
+    Navigation *nav = data;
+    WebKitWebView *view = nav->view;
+    if (view == shared_view(TRUE)) {
+        desktopLocation(nav->job, (char *)webkit_web_view_get_uri(view), (char *)webkit_web_view_get_title(view));
     } else {
-        // Isolated script world: the page cannot override JSON.stringify.
-        static const char script[] = "JSON.stringify({url: location.href, title: document.title, text: document.body ? document.body.innerText : \"\"})";
-        webkit_web_view_evaluate_javascript(view, script, -1, "diablet-read", NULL,
-            NULL, text_ready, (gpointer)job);
+        desktopText(nav->job, NULL);
+    }
+    g_object_unref(view);
+    g_free(nav);
+    return G_SOURCE_REMOVE;
+}
+
+static void settle_location(uintptr_t job, WebKitWebView *view) {
+    Navigation *nav = g_new(Navigation, 1);
+    *nav = (Navigation){job, g_object_ref(view)};
+    g_timeout_add(50, navigation_ready, nav);
+}
+
+static void action_ready(GObject *source, GAsyncResult *result, gpointer job) {
+    g_autoptr(GError) error = NULL;
+    g_autoptr(JSCValue) value = webkit_web_view_call_async_javascript_function_finish(
+        WEBKIT_WEB_VIEW(source), result, &error);
+    g_autofree char *json = value && jsc_value_is_string(value) ? jsc_value_to_string(value) : NULL;
+    // A navigating click settles in the outgoing document's pagehide.
+    // Read the destination natively after WebKit has committed the load.
+    if (json && g_str_equal(json, "{\"navigating\":true}")) {
+        settle_location((uintptr_t)job, WEBKIT_WEB_VIEW(source));
+    } else {
+        desktopText((uintptr_t)job, json);
+    }
+}
+
+// TRUE transfers the job to exactly one callback. The caller owns all
+// strings, and retains the cancellable until dispatch has returned.
+int desktop_read(uintptr_t job, GCancellable *cancel, const char *want, const char *url,
+                 const char *dom_engine_js, const char *json) {
+    gboolean screenshot = g_str_equal(want, "screenshot");
+    gboolean control = !screenshot && !g_str_equal(want, "text") && !g_str_equal(want, "snapshot");
+    WebKitWebView *view = shared_view(control);
+    if (!view || g_cancellable_is_cancelled(cancel)) return FALSE;
+    if (screenshot) {
+        webkit_web_view_get_snapshot(view, WEBKIT_SNAPSHOT_REGION_VISIBLE, WEBKIT_SNAPSHOT_OPTIONS_NONE,
+            cancel, image_ready, (gpointer)job);
+    } else if (g_str_equal(want, "goto") || g_str_equal(want, "back") || g_str_equal(want, "reload")) {
+        // Both Go endpoints validated the scheme, host, length and control characters.
+        if (g_str_equal(want, "goto")) navigate(view, url);
+        else if (g_str_equal(want, "back")) webkit_web_view_go_back(view);
+        else webkit_web_view_reload(view);
+        settle_location(job, view);
+    } else {
+        GVariantDict dict;
+        g_variant_dict_init(&dict, NULL);
+        g_variant_dict_insert(&dict, "req", "s", json);
+        g_autoptr(GVariant) args = g_variant_ref_sink(g_variant_dict_end(&dict));
+        webkit_web_view_call_async_javascript_function(view, dom_engine_js, -1, args,
+            "diablet-read", NULL, cancel, action_ready, (gpointer)job);
     }
     return TRUE;
 }
