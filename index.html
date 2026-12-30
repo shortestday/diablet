@@ -7784,22 +7784,34 @@
     };
   }
   async function loadMiniapp(base, url) {
-    const frame = document.createElement("iframe");
-    frame.className = "canvas-iframe";
-    frame.title = ui("Local miniapp on port ") + base.port;
-    frame.sandbox = "allow-scripts";
-    frame.referrerPolicy = "no-referrer";
-    const view = preview = { frame, base, url, controller: new AbortController() };
-    elCanvasPlaceholder.before(frame);
-    const status = text => {
-      frame.srcdoc = '<body style="background:#111110;color:#faf7f2;font:16px system-ui;padding:1rem">' + escapeHTML(text);
+    const makeFrame = (doc, onLoad) => {
+      const f = document.createElement("iframe");
+      f.className = "canvas-iframe";
+      f.title = ui("Local miniapp on port ") + base.port;
+      f.sandbox = "allow-scripts";
+      f.referrerPolicy = "no-referrer";
+      if (onLoad) f.addEventListener("load", () => onLoad(f), { once: true });
+      f.srcdoc = doc;
+      return f;
     };
-    status(ui("Loading miniapp…"));
+    const statusDoc = text => '<body style="background:#111110;color:#faf7f2;font:16px system-ui;padding:1rem">' + escapeHTML(text);
+    const view = preview = { frame: makeFrame(statusDoc(ui("Loading miniapp…"))), base, url, controller: new AbortController() };
+    elCanvasPlaceholder.before(view.frame);
+    // Replace the iframe instead of mutating srcdoc twice: WebKitGTK can drop
+    // a second srcdoc assignment if the first commit is still in flight.
+    const mount = (doc, onLoad) => {
+      const next = makeFrame(doc, onLoad);
+      view.frame.replaceWith(next);
+      view.frame = next;
+    };
     try {
       const resp = await previewRequest(view, base.href);
       if (!resp.ok) throw new Error("HTTP " + resp.status + ui(" · Check port ") + base.port + ui(" and verify the app is running."));
       const html = await resp.text();
-      if (!resp.headers.get("Content-Type")?.includes("text/html")) return status(html);
+      if (!resp.headers.get("Content-Type")?.includes("text/html")) {
+        if (preview === view) mount(statusDoc(html));
+        return;
+      }
       // Template content is inert. Resolving assets before handing the document
       // to the iframe preserves script execution order.
       const template = document.createElement("template");
@@ -7820,12 +7832,12 @@
         }));
       }));
       if (preview !== view) return;
-      frame.srcdoc = '<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" ' +
+      const doc = '<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" ' +
         'content="default-src \'none\'; script-src \'unsafe-inline\' data:; style-src \'unsafe-inline\' data:; img-src data: blob:; base-uri \'none\'; form-action \'none\'">' +
         '<script>(' + miniappFetch.toString() + ')(' + JSON.stringify(ui("Miniapp request unavailable")) + ')<\/script>' + template.innerHTML;
-      if (base.hash) frame.addEventListener("load", () => frame.contentWindow.postMessage({ hash: base.hash }, "*"), { once: true });
+      mount(doc, base.hash ? (f) => f.contentWindow.postMessage({ hash: base.hash }, "*") : null);
     } catch (err) {
-      if (preview === view) status(ui("Could not open miniapp. ") + err.message);
+      if (preview === view) mount(statusDoc(ui("Could not open miniapp. ") + err.message));
     }
   }
 

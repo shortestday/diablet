@@ -1610,7 +1610,6 @@ func (s *Server) handleSessionByID(w http.ResponseWriter, r *http.Request) {
 		if req.NoTrace != nil {
 			s.sessions.Sessions[idx].NoTrace = *req.NoTrace
 		}
-		s.sessions.Sessions[idx].UpdatedAt = time.Now().UTC().Format(time.RFC3339)
 		updated := s.sessions.Sessions[idx]
 		if err := s.saveSessionsIndexLocked(); err != nil {
 			s.sessions.Sessions[idx] = before

@@ -360,14 +360,23 @@ func TestDeviceScopeAfterOperatorChangesProject(t *testing.T) {
 		t.Fatal("rejected move changed the session project")
 	}
 
+	const oldUpdatedAt = "2025-01-01T00:00:00Z"
+	f.s.sessionsMu.Lock()
+	for i := range f.s.sessions.Sessions {
+		if f.s.sessions.Sessions[i].ID == sid {
+			f.s.sessions.Sessions[i].UpdatedAt = oldUpdatedAt
+		}
+	}
+	f.s.sessionsMu.Unlock()
+
 	f.request("PATCH", path, f.admin, move, 200)
 	reloaded := newServer(f.s.cfg)
 	if err := reloaded.initSessions(); err != nil {
 		t.Fatal(err)
 	}
 	for _, s := range []*Server{f.s, reloaded} {
-		if m, _ := s.getSessionMeta(sid); m.ProjectID != "demo" || m.ProjectPath != dir {
-			t.Fatalf("moved session project = %q, path = %q", m.ProjectID, m.ProjectPath)
+		if m, _ := s.getSessionMeta(sid); m.ProjectID != "demo" || m.ProjectPath != dir || m.UpdatedAt != oldUpdatedAt {
+			t.Fatalf("moved session project = %q, path = %q, updated_at = %q", m.ProjectID, m.ProjectPath, m.UpdatedAt)
 		}
 	}
 	f.request("GET", path, token, nil, 404)
