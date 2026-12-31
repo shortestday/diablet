@@ -221,7 +221,7 @@ PHOENIX_URL= docker compose up -d diablet
 
 ## Local Development (without Docker)
 
-> **Warning:** running `go run .` directly on the host provides **no container, UID, or network isolation**—`bash` executes with your host user's permissions, and `DIABLET_DEV_NO_AUTH=1` disables authentication. Use this only for local development on trusted test directories.
+> **Warning:** running `go run ./cmd/diablet` directly on the host provides **no container, UID, or network isolation**—`bash` executes with your host user's permissions, and `DIABLET_DEV_NO_AUTH=1` disables authentication. Use this only for local development on trusted test directories.
 
 Requires Go 1.22+.
 
@@ -234,7 +234,7 @@ export MODELS_FILE="/tmp/diablet-dev/models.json"
 export SCOUT_SOCK="/tmp/diablet-dev/scout.sock"
 export DIABLET_DEV_NO_AUTH=1   # local dev only, when no auth.token exists
 
-go run .
+go run ./cmd/diablet
 ```
 
 ---
@@ -268,9 +268,9 @@ go run .
 
 ```bash
 # Go unit + E2E suite with race detector (0 dependencies)
-go vet . ./cmd/gate ./cmd/scout ./cmd/desktop-tab ./cmd/desktop-term ./internal/desktop
+go vet ./cmd/diablet ./cmd/gate ./cmd/scout ./cmd/desktop-tab ./cmd/desktop-term ./internal/desktop
 CGO_ENABLED=0 go vet ./cmd/desktop
-go test -count=1 -shuffle=on -race . ./cmd/gate ./cmd/scout ./cmd/desktop-tab ./cmd/desktop-term ./internal/desktop
+go test -count=1 -shuffle=on -race ./cmd/diablet ./cmd/gate ./cmd/scout ./cmd/desktop-tab ./cmd/desktop-term ./internal/desktop
 CGO_ENABLED=0 go test -count=1 -shuffle=on ./cmd/desktop
 
 # Python stdlib tests for scripts and isolation

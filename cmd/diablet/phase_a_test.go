@@ -22,7 +22,7 @@ func testServer(t testing.TB, baseURL string) *Server {
 	ws, models := filepath.Join(root, "work"), filepath.Join(root, "private", "models.json")
 	projects := filepath.Join(root, "projects")
 	s := newServer(Config{WorkspaceAbs: ws, WorkspaceDir: ws, ModelsFileAbs: models, ModelsFile: models,
-		ProjectsAbs: projects, ProjectsDir: projects, PromptFile: "prompt.txt", PromptIntenseFile: "prompt-b.txt",
+		ProjectsAbs: projects, ProjectsDir: projects, PromptFile: "../../prompt.txt", PromptIntenseFile: "../../prompt-b.txt",
 		APIBaseURL: baseURL, Model: "test", APIKey: "test-key"})
 	t.Cleanup(s.httpClient.CloseIdleConnections)
 	for _, init := range []func() error{s.ensureWorkspace, s.initModels, s.initSessions} {

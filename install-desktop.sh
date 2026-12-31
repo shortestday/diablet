@@ -113,8 +113,8 @@ if [ "$INSTALL_LAUNCHER" -eq 1 ] && [ -n "${HOME:-}" ]; then
   if mkdir -p "$APP_DIR" 2>/dev/null; then
     ICON_DIR="$HOME/.local/share/icons/hicolor"
     for size in 192 512; do
-      if [ -f "icons/icon-$size.png" ]; then
-        install -Dm644 "icons/icon-$size.png" "$ICON_DIR/${size}x${size}/apps/diablet-desktop.png"
+      if [ -f "cmd/diablet/icons/icon-$size.png" ]; then
+        install -Dm644 "cmd/diablet/icons/icon-$size.png" "$ICON_DIR/${size}x${size}/apps/diablet-desktop.png"
       fi
     done
     if command -v gtk-update-icon-cache >/dev/null 2>&1; then

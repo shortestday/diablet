@@ -2,13 +2,13 @@
 FROM golang:1.24-bookworm AS builder
 
 WORKDIR /src
-COPY go.mod audio.go bridge.go devices.go tasks.go transfer.go git.go main.go auth.go models.go responses.go oauth.go sessions.go media.go memory.go output.go resources.go storage.go turns.go scout.go tracer.go ./
-COPY icons ./icons
+COPY go.mod ./
+COPY cmd/diablet ./cmd/diablet
 COPY internal/desktop ./internal/desktop
 COPY cmd/desktop-tab ./cmd/desktop-tab
 COPY cmd/desktop-term ./cmd/desktop-term
 COPY cmd/scout ./cmd/scout
-RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/diablet . \
+RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/diablet ./cmd/diablet \
     && CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/scout ./cmd/scout \
     && CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/desktop-tab ./cmd/desktop-tab \
     && CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/desktop-term ./cmd/desktop-term

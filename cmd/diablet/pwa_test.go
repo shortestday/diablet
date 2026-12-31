@@ -75,12 +75,12 @@ func TestPWAManifest(t *testing.T) {
 }
 
 func TestDesktopIconMatchesPWA(t *testing.T) {
-	icon, err := os.ReadFile("cmd/desktop/icon.png")
+	icon, err := os.ReadFile("../desktop/icon.png")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !slices.Equal(icon, diabletIcon192) {
-		t.Fatal("cmd/desktop/icon.png must match icons/icon-192.png")
+		t.Fatal("cmd/desktop/icon.png must match cmd/diablet/icons/icon-192.png")
 	}
 }
 
