@@ -71,7 +71,7 @@ Abre la **Local URL** que muestra `./install.sh` (normalmente `http://127.0.0.1:
 diablet update          # equivalente a ./update.sh
 
 # Fijar un tag concreto, o recompilar también el cliente nativo de escritorio Linux
-diablet update --tag v2.2.0
+diablet update --tag v2.3.0
 diablet update --desktop
 
 # Volver a la imagen Docker anterior si algo falla
@@ -140,7 +140,7 @@ Abre la URL HTTPS de Tailscale o `http://127.0.0.1:8080`.
 - En **Chrome, Brave o Edge**, pulsa el icono de instalación de la barra de direcciones.
 - En **Safari (iOS o macOS)**, elige *Compartir → Añadir a la pantalla de inicio / Añadir al Dock*.
 
-En pantallas de hasta 860 px, Diablet se abre directamente en el chat. Puedes alternar entre el chat y el lienzo a pantalla completa y activar notificaciones mientras mantengas la conexión. El servidor conserva los turnos aunque bloquees el móvil o cierres la pestaña.
+En pantallas de hasta 860 px, Diablet se abre directamente en el chat. Puedes alternar entre el chat y el lienzo a pantalla completa, activar notificaciones mientras mantengas la conexión, usar **Android Web Share Target** (instala la PWA desde **Google Chrome** en Android para compartir fotos, texto o enlaces directamente desde el menú *Compartir* al compositor) y activar dictado **BYO Speech-to-Text** opcional (configura cualquier endpoint compatible con `/v1/audio/transcriptions` —en la nube o local vía `ALLOWED_PRIVATE_UPSTREAMS`— en **Inventario de modelos**; el botón de micrófono permanece oculto hasta configurarlo). El servidor conserva los turnos aunque bloquees el móvil o cierres la pestaña.
 
 <p align="center">
   <img src="./docs/screenshot-mobile.png" alt="Vista móvil de Diablet como aplicación web progresiva" width="300">
@@ -170,7 +170,7 @@ Consulta el modelo de amenazas completo y las instrucciones para informar de vul
 - **Repositorios de proyectos sin archivos adicionales.** Monta tus repositorios mediante `PROJECTS_HOST_DIR` → `/projects`. Diablet ejecuta `bash` en `$PROJECT_DIR`, incorpora automáticamente `AGENTS.md` y `DIABLET.md` del proyecto (hasta 16 KiB cada uno) y mantiene sus metadatos fuera de tus repositorios.
 - **Hasta 3 sesiones simultáneas.** Ejecuta turnos independientes en paralelo, detén cada sesión con **PARAR** (`SIGKILL` al grupo de procesos), pon mensajes en cola por orden de llegada (FIFO) o pulsa **Intervenir** para añadir indicaciones antes del siguiente paso sin interrumpir el comando actual.
 - **Modos Normal e Intenso y nivel de razonamiento.** Elige por sesión entre `Normal` (`prompt.txt`, rápido y económico para el uso diario) e `Intenso` (`prompt-b.txt`, añade 2 líneas de exploración adaptativa más profunda para auditorías o bugs difíciles a costa de más pasos y tokens). Los niveles se detectan a partir del modelo activo. Con `Auto` se omite el campo para que servidores como vLLM, SGLang o Z.ai puedan usar su configuración predeterminada.
-- **Bifurcación, búsqueda (`Ctrl+K`), exportación, importación y puntos de recuperación de Git.** Crea una copia desde cualquier mensaje, si quieres en un nuevo árbol de trabajo de Git. Busca en sesiones activas y archivadas, exporta e importa paquetes JSON portátiles y guarda puntos de recuperación o deshaz cambios por archivo en **Ctx → Git**.
+- **Bifurcación, traslado, búsqueda (`Ctrl+K`), exportación, importación y puntos de recuperación de Git.** Crea una copia desde cualquier mensaje (opcionalmente en un nuevo árbol de trabajo de Git), mueve sesiones entre proyectos desde la barra lateral, abre enlaces `/preview/<puerto>/` en Canvas con un clic, busca en sesiones activas y archivadas, exporta e importa paquetes JSON portátiles y guarda puntos de recuperación o deshaz cambios por archivo en **Ctx → Git**.
 
 ### Herramientas de `.toolbox/` y comandos Markdown (`/commands`)
 
@@ -276,9 +276,9 @@ go run .
 
 ```bash
 # Go unit + E2E suite with race detector (0 dependencies)
-go vet . ./cmd/gate ./cmd/scout ./cmd/desktop-tab ./cmd/desktop-term
+go vet . ./cmd/gate ./cmd/scout ./cmd/desktop-tab ./cmd/desktop-term ./internal/desktop
 CGO_ENABLED=0 go vet ./cmd/desktop
-go test -count=1 -shuffle=on -race . ./cmd/gate ./cmd/scout ./cmd/desktop-tab ./cmd/desktop-term
+go test -count=1 -shuffle=on -race . ./cmd/gate ./cmd/scout ./cmd/desktop-tab ./cmd/desktop-term ./internal/desktop
 CGO_ENABLED=0 go test -count=1 -shuffle=on ./cmd/desktop
 
 # Python stdlib tests for scripts and isolation
@@ -305,7 +305,7 @@ Consulta la metodología completa y los comandos para reproducir las pruebas en 
 
 > **Desarrollo activo. ¡Tu ayuda y tus comentarios son bienvenidos!** Diablet es un proyecto independiente en desarrollo activo. Agradecemos los informes de errores, revisiones de seguridad, resultados de pruebas con otros modelos locales o en la nube, correcciones de documentación y solicitudes de incorporación de cambios. Puedes abrir una incidencia para compartir impresiones, explicar qué te ha resultado difícil o proponer ideas.
 
-- **Contribuciones.** Puedes enviar directamente correcciones de errores y mejoras de seguridad mediante una pull request. Para proponer funciones nuevas, abre primero una incidencia. Así mantenemos los cambios alineados con las cuatro invariantes y con *The Bitter Lesson*. Consulta [CONTRIBUTING.md](./CONTRIBUTING.md) y [SECURITY.md](./SECURITY.md).
+- **Contribuciones.** Puedes enviar directamente correcciones de errores y mejoras de seguridad mediante una pull request. Para proponer funciones nuevas, abre primero una incidencia. Así mantenemos los cambios alineados con las cuatro invariantes y con *The Bitter Lesson*. Consulta [CONTRIBUTING.md](./CONTRIBUTING.md), [CODE_OF_CONDUCT.md](./CODE_OF_CONDUCT.md) y [SECURITY.md](./SECURITY.md).
 - **Inspiración arquitectónica.** **[The Bitter Lesson](http://www.incompleteideas.net/IncIdeas/BitterLesson.html)** de Rich Sutton y **[FreeHand](https://github.com/microsoft/FreeHand)** de Microsoft Research.
 - **Kudos de observabilidad.** Muchas gracias al equipo y colaboradores de **[Arize Phoenix](https://github.com/Arize-ai/phoenix)**: los benchmarks empíricos de Diablet, la depuración de caché KV y la curación de `.toolbox/` se apoyan directamente en Phoenix, y lo recomendamos al 100 %.
 - **Kudos de inferencia local y modelos abiertos.** Muchas gracias a **[Tintero](https://github.com/GodGMN/tintero)** y **[Qwen4-35B-A3B-Cyber-GGUF](https://huggingface.co/sergiogmn/Qwen4-35B-A3B-Cyber-GGUF)** (de **sergiogmn / GodGMN**) y a **[llama.cpp](https://github.com/ggml-org/llama.cpp)**: la pila de inferencia local open-source que usamos a diario con Diablet para sesiones rápidas y privadas en hardware doméstico.

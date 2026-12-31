@@ -4,6 +4,25 @@ All notable changes to Diablet are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/).
 
+## [2.3.0] - 2026-12-31
+
+### Added
+- **Opt-in BYO Speech-to-Text dictation (`audio.go`, `models.go`, `main.go`, `index.html`, `cmd/desktop/window_linux.c`):**
+  - Configure any OpenAI-compatible `POST /v1/audio/transcriptions` endpoint (cloud or local over `ALLOWED_PRIVATE_UPSTREAMS`, e.g., self-hosted `tinyasr` or Whisper) in **Models** (`POST /api/models/stt`, `POST /api/audio/transcriptions`). STT credentials stay isolated in `/config/models.json` (`0600`) with origin pinning and are inaccessible to device keys and `bash`.
+  - The composer microphone button stays hidden until STT is configured, inserts transcribed text at the cursor without auto-sending, flushes `MediaRecorder` chunks every `250 ms` with a Web Audio WAV fallback when `MediaRecorder` is unavailable, and grants audio-only microphone permission in `diablet-desktop`'s chat pane.
+- **Android PWA Web Share Target and raster PNG icons (`auth.go`, `index.html`, `icons/icon-{192,512}.png`, `pwa_test.go`):**
+  - Fixed the horizontal underscore gradient in `diabletIconSVG`, embedded `192×192` and `512×512` raster PNG icons (`//go:embed`), and added `share_target` (`POST multipart/form-data`) to `manifest.json`.
+  - Implemented same-origin-checked `/sw.js` → IndexedDB (`diablet-share-v1`, 10-minute TTL) → `303 /?share=<id>` delivery (plus stateless `/share-target` fallback) that loads shared text, URLs, and files into the composer via `/api/upload` after authentication without auto-sending. *(On Android, install the PWA via Google Chrome so Android generates a WebAPK registered in the Share sheet.)*
+- **UX polish and native desktop icon (`index.html`, `cmd/desktop/`, `install-desktop.sh`):**
+  - Markdown links and bare `/preview/<port>/...` paths in chat messages open Canvas in one click while preserving inline and fenced code blocks.
+  - Added a native move-session `<dialog>` in the sidebar to move sessions between projects via `PATCH /api/sessions/{id}` (refused with `409` while running and `403` for device keys).
+  - Embedded `cmd/desktop/icon.png` directly into `diablet-desktop` (`gdk_pixbuf_loader` + `g_set_prgname("diablet-desktop")`) and installed `192×192` / `512×512` desktop icons via `./install-desktop.sh`.
+- **GitHub Community Standards:** added `CODE_OF_CONDUCT.md` (Contributor Covenant v2.1), `.github/ISSUE_TEMPLATE/` forms (`bug_report.yml`, `feature_request.yml`, `config.yml` linking to private Security Advisories), and `.github/pull_request_template.md`.
+
+### Fixed
+- `sessions.go`: metadata-only `PATCH /api/sessions/{id}` updates (such as moving a session between projects) now preserve `UpdatedAt` instead of bumping old sessions to `"now"`.
+- `index.html` (`loadMiniapp`): replace the preview `<iframe>` and assign `srcdoc` once before mounting to avoid a WebKitGTK race that could leave Canvas stuck on `"Loading miniapp…"`.
+
 ## [2.2.0] - 2026-12-30
 
 ### Added
@@ -86,6 +105,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - OpenAI Chat Completions and native Responses API transports (KV-cache optimized), official **Sign in with ChatGPT** OAuth 2.0 PKCE, and dynamic thinking level discovery (`/props`, `/api/show`, `/models`) with automatic reset to `Auto`.
 - Defense-in-depth `diablet-gate` sidecar (`scratch`, read-only, anti-SSRF/anti-DNS-rebinding egress proxy, `internal: true` isolated network), scoped device keys (`/api/devices`), async `/api/tasks`, Git checkpoints/undo/worktrees, `.toolbox/INDEX.md` + `/commands`, and optional Arize Phoenix tracing over a private write-only Unix socket.
 
+[2.3.0]: https://github.com/shortestday/diablet/compare/v2.2.0...v2.3.0
 [2.2.0]: https://github.com/shortestday/diablet/compare/v2.1.0...v2.2.0
 [2.1.0]: https://github.com/shortestday/diablet/compare/v2.0.4...v2.1.0
 [2.0.4]: https://github.com/shortestday/diablet/compare/v2.0.3...v2.0.4

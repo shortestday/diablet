@@ -1,0 +1,42 @@
+name: Feature or primitive proposal
+description: Propose a new physical capability or change aligned with The Bitter Lesson
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Diablet is intentionally minimal and follows **[The Bitter Lesson](http://www.incompleteideas.net/IncIdeas/BitterLesson.html)** and four non-negotiable invariants (0 external Go deps, 0 external JS deps, 1 universal `bash` tool, strict secret & network isolation). See [CONTRIBUTING.md](https://github.com/shortestday/diablet/blob/main/CONTRIBUTING.md) before proposing changes.
+  - type: textarea
+    id: problem
+    attributes:
+      label: Physical problem observed
+      description: What concrete friction or limitation did you hit in real usage?
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Why can't this live in `.toolbox/`, `/commands`, or `EXTRA_APT_PACKAGES`?
+      description: Explain why existing Unix/container primitives are not enough.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Minimal proposed design
+      description: Describe the smallest, cleanest physical primitive that solves the problem without adding framework scaffolding, new LLM tools, or external dependencies.
+    validations:
+      required: true
+  - type: checkboxes
+    id: invariants
+    attributes:
+      label: Hard invariants check
+      options:
+        - label: Zero external Go backend dependencies (`go.mod` stays pure stdlib)
+          required: true
+        - label: Zero external frontend dependencies (`index.html` stays self-contained)
+          required: true
+        - label: Keeps `bash` as the sole LLM tool (no specialist tool schemas)
+          required: true
+        - label: Preserves strict secret & network isolation (`diablet-gate` / `/config`)
+          required: true

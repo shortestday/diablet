@@ -70,7 +70,7 @@ Open the **Local URL** printed by `./install.sh` (typically `http://127.0.0.1:80
 diablet update          # equivalent to ./update.sh
 
 # Pin a specific release tag, or rebuild the optional Linux desktop client too
-diablet update --tag v2.2.0
+diablet update --tag v2.3.0
 diablet update --desktop
 
 # Restore the previous Docker image(s) if anything goes wrong
@@ -138,7 +138,7 @@ Open your Tailscale HTTPS URL (or `http://127.0.0.1:8080`):
 - **Chrome / Brave / Edge:** click the install icon in the address bar.
 - **Safari (iOS / macOS):** *Share → Add to Home Screen / Add to Dock*.
 
-On screens `<= 860px`, Diablet starts directly in chat view with full-screen Chat ↔ Canvas switching, optional browser notifications while connected, and server-side turn persistence even if you lock your phone or close the tab.
+On screens `<= 860px`, Diablet starts directly in chat view with full-screen Chat ↔ Canvas switching, optional browser notifications while connected, **Android Web Share Target** support (install the PWA via **Google Chrome** on Android to share photos, text, or URLs straight from Android's Share sheet into the composer), optional **BYO Speech-to-Text** dictation (configure any OpenAI-compatible `/v1/audio/transcriptions` endpoint—cloud or local over `ALLOWED_PRIVATE_UPSTREAMS`—in **Models**; the mic button stays hidden until configured), and server-side turn persistence even if you lock your phone or close the tab.
 
 <p align="center">
   <img src="./docs/screenshot-mobile.png" alt="Diablet mobile PWA view" width="300">
@@ -167,7 +167,7 @@ Read [SECURITY.md](./SECURITY.md) for the complete threat model and private vuln
 - **Real project repos without clutter:** mount your repositories via `PROJECTS_HOST_DIR` → `/projects`. `bash` runs in `$PROJECT_DIR`, automatically injects project `AGENTS.md` / `DIABLET.md` (up to 16 KiB each), and never writes Diablet metadata into your repos.
 - **Up to 3 concurrent sessions:** run independent turns in parallel with per-session `STOP` (`SIGKILL` to the process group), FIFO message queuing, and live **Intervene** (inject a steering message before the next step without stopping the current command).
 - **Normal vs Intense mode & Thinking dial:** toggle `Normal` (`prompt.txt`, fast and economical for everyday work) or `Intense` (`prompt-b.txt`, adds 2 lines of deeper adaptive exploration for hard bugs or audits at higher step/token cost) per session, and choose reasoning effort dynamically discovered from the active model (`Auto` omits the field so opaque endpoints like vLLM, SGLang, or Z.ai always work cleanly).
-- **Fork, Search (`Ctrl+K`), Export/Import & Git Checkpoints:** fork at any message (optionally into a fresh Git worktree), search active and archived sessions, export/import portable JSON bundles, and save/undo per-file Git checkpoints in **Ctx → Git**.
+- **Fork, Move, Search (`Ctrl+K`), Export/Import & Git Checkpoints:** fork at any message (optionally into a fresh Git worktree), move sessions between projects from the sidebar, click `/preview/<port>/` links straight into Canvas, search active and archived sessions, export/import portable JSON bundles, and save/undo per-file Git checkpoints in **Ctx → Git**.
 
 ### Emergent `.toolbox/` & Markdown `/commands`
 - Reusable scripts built by the agent live in `$WORKSPACE/.toolbox/` (e.g., a zero-dependency CDP helper). If `$WORKSPACE/.toolbox/INDEX.md` exists, Diablet safely injects up to 4 KiB (`O_NOFOLLOW`) into the system prompt so every model immediately knows what tools already exist.
@@ -268,9 +268,9 @@ go run .
 
 ```bash
 # Go unit + E2E suite with race detector (0 dependencies)
-go vet . ./cmd/gate ./cmd/scout ./cmd/desktop-tab ./cmd/desktop-term
+go vet . ./cmd/gate ./cmd/scout ./cmd/desktop-tab ./cmd/desktop-term ./internal/desktop
 CGO_ENABLED=0 go vet ./cmd/desktop
-go test -count=1 -shuffle=on -race . ./cmd/gate ./cmd/scout ./cmd/desktop-tab ./cmd/desktop-term
+go test -count=1 -shuffle=on -race . ./cmd/gate ./cmd/scout ./cmd/desktop-tab ./cmd/desktop-term ./internal/desktop
 CGO_ENABLED=0 go test -count=1 -shuffle=on ./cmd/desktop
 
 # Python stdlib tests for scripts and isolation
@@ -297,7 +297,7 @@ Full methodology and reproducible commands: [BENCHMARKS.md](./BENCHMARKS.md).
 
 > **Active development — help & feedback welcome!** Diablet is an actively developed independent project. Bug reports, security reviews, benchmark runs on other local/cloud models, docs fixes, and pull requests are very welcome—feel free to open an Issue anytime to share feedback, report friction, or propose ideas.
 
-- **Contributing:** bug fixes and security hardening PRs are welcome directly; please open an Issue before proposing new features so we keep all changes aligned with our 4 hard invariants and *The Bitter Lesson*. See [CONTRIBUTING.md](./CONTRIBUTING.md) and [SECURITY.md](./SECURITY.md).
+- **Contributing:** bug fixes and security hardening PRs are welcome directly; please open an Issue before proposing new features so we keep all changes aligned with our 4 hard invariants and *The Bitter Lesson*. See [CONTRIBUTING.md](./CONTRIBUTING.md), [CODE_OF_CONDUCT.md](./CODE_OF_CONDUCT.md), and [SECURITY.md](./SECURITY.md).
 - **Architectural inspiration:** **[The Bitter Lesson](http://www.incompleteideas.net/IncIdeas/BitterLesson.html)** by Rich Sutton and **[FreeHand](https://github.com/microsoft/FreeHand)** by Microsoft Research.
 - **Observability kudos:** big thanks to the **[Arize Phoenix](https://github.com/Arize-ai/phoenix)** team and contributors—Diablet's empirical benchmarks, KV-cache debugging, and `.toolbox/` curation rely heavily on Phoenix, and we wholeheartedly recommend it.
 - **Local inference & open-weights kudos:** huge thanks to **[Tintero](https://github.com/GodGMN/tintero)** and **[Qwen4-35B-A3B-Cyber-GGUF](https://huggingface.co/sergiogmn/Qwen4-35B-A3B-Cyber-GGUF)** (by **sergiogmn / GodGMN**) and to **[llama.cpp](https://github.com/ggml-org/llama.cpp)**—the open-source local inference stack we run daily with Diablet for fast, private sessions on consumer hardware.

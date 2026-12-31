@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Report a security vulnerability (private)
+    url: https://github.com/shortestday/diablet/security/advisories/new
+    about: Please do NOT report security vulnerabilities in public issues. Use GitHub Security Advisories instead.
