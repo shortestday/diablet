@@ -66,6 +66,10 @@ Bookmarks are saved atomically (`0600`) under `"bookmarks"` in `config.json`, pr
 
 With focus in the chat pane, **`Ctrl+V`** pastes text natively. When the clipboard contains only an image (for example, from a screenshot tool), `diablet-desktop` encodes it as PNG in memory (up to 10 MiB) and forwards it to the chat composer as `screenshot-YYYYMMDD-HHMMSS.png`—matching drag-and-drop without modifying the server or `index.html`. This only applies to the chat view, never the browser pane or VTE terminals.
 
+## Voice Dictation (Optional BYO-STT)
+
+When you configure a Speech-to-Text endpoint in **Models**, `diablet-desktop` grants audio-only microphone permission exclusively to the chat view (never camera, never the browser pane). On Linux, Bluetooth headsets kept in high-quality A2DP audio mode do not expose their microphone—use a dedicated USB/USB-C microphone (or a wireless mic with a USB-C dongle) instead of switching Bluetooth to low-quality Handsfree/HFP mode.
+
 ## Local Terminals & Presets
 
 The terminal drawer starts hidden. **Terminal** or `Ctrl+J` toggles it without stopping running processes. Opening it with no tabs starts the first preset. Each `+ name` pill launches a new tab; `×` closes it, exiting the child process closes it automatically, and closing the last tab hides the drawer. Drag the splitters to resize the browser width and terminal height.

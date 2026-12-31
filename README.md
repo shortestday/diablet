@@ -138,7 +138,7 @@ Open your Tailscale HTTPS URL (or `http://127.0.0.1:8080`):
 - **Chrome / Brave / Edge:** click the install icon in the address bar.
 - **Safari (iOS / macOS):** *Share → Add to Home Screen / Add to Dock*.
 
-On screens `<= 860px`, Diablet starts directly in chat view with full-screen Chat ↔ Canvas switching, optional browser notifications while connected, **Android Web Share Target** support (install the PWA via **Google Chrome** on Android to share photos, text, or URLs straight from Android's Share sheet into the composer), optional **BYO Speech-to-Text** dictation (configure any OpenAI-compatible `/v1/audio/transcriptions` endpoint—cloud or local over `ALLOWED_PRIVATE_UPSTREAMS`—in **Models**; the mic button stays hidden until configured), and server-side turn persistence even if you lock your phone or close the tab.
+On screens `<= 860px`, Diablet starts directly in chat view with full-screen Chat ↔ Canvas switching, optional browser notifications while connected, **Android Web Share Target** support (install the PWA via **Google Chrome** on Android to share photos, text, or URLs straight from Android's Share sheet into the composer), optional **BYO Speech-to-Text** dictation (configure any OpenAI-compatible `/v1/audio/transcriptions` endpoint—cloud or local over `ALLOWED_PRIVATE_UPSTREAMS`—in **Models**; the mic button stays hidden until configured; *on Linux desktop, Bluetooth headsets in A2DP audio mode do not expose a mic, so a dedicated USB/USB-C mic or USB-C wireless dongle works much more reliably than switching Bluetooth to Handsfree/HFP*), and server-side turn persistence even if you lock your phone or close the tab.
 
 <p align="center">
   <img src="./docs/screenshot-mobile.png" alt="Diablet mobile PWA view" width="300">

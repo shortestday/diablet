@@ -6078,7 +6078,12 @@
   }
 
   function sttUseWavFallback() {
-    return typeof MediaRecorder === "undefined";
+    if (typeof MediaRecorder === "undefined") return true;
+    // WebKitGTK's GStreamer MediaRecorder advertises audio/mp4 but emits 0 B without an AAC encoder.
+    const ua = navigator.userAgent || "";
+    const isLinuxWebKit = /Linux/i.test(ua) && /AppleWebKit/i.test(ua) && !/Chrome|Chromium|Android|Firefox/i.test(ua);
+    const mime = sttPickMime();
+    return isLinuxWebKit && !mime.startsWith("audio/webm") && !mime.startsWith("audio/ogg");
   }
 
   function sttEncodeWav(chunks, srcRate) {
